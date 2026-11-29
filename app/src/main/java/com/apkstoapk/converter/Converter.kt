@@ -10,7 +10,13 @@ import android.text.format.Formatter
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONObject
 import java.io.File
+import java.io.OutputStream
+import java.io.PrintStream
+import java.lang.reflect.InvocationTargetException
+import java.lang.reflect.Modifier
 import java.lang.reflect.Proxy
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import java.util.regex.Pattern
 import java.util.zip.ZipFile
 
@@ -31,7 +37,7 @@ class Converter(private val ctx: Context, private val ui: Listener) {
         class FromUri(val uri: Uri) : Source()
     }
 
-    data class Output(val file: File, val name: String, val savedTo: String, val label: String, val signed: Boolean)
+    data class Output(val file: File, val name: String, val savedTo: String, val label: String, val signed: Boolean, val folder: File? = null)
 
     private fun log(l: Int, m: String) = ui.log(l, m)
     private fun size(f: File) = Formatter.formatShortFileSize(ctx, f.length())
@@ -104,6 +110,137 @@ class Converter(private val ctx: Context, private val ui: Listener) {
             return Output(outFile, name, savedTo, label, signed)
         } finally {
             if (Prefs.deleteTemp) work.deleteRecursively()
+        }
+    }
+
+    // ---------- decompile ----------
+
+    fun decompile(source: Source, full: Boolean): Output {
+        val work = File(ctx.cacheDir, "work/${System.currentTimeMillis()}").apply { mkdirs() }
+        val splits = File(work, "splits").apply { mkdirs() }
+        val t0 = System.currentTimeMillis()
+        try {
+            ui.progress(3, "Preparing workspace")
+            log(Level.STEP, "Mode: ${if (full) "Full decompile (resources + smali)" else "Resources only (XML)"}")
+            when (source) {
+                is Source.Installed -> collectInstalled(source.pkg, splits)
+                is Source.FromUri -> collectFromUri(source.uri, work, splits)
+            }
+            val apks = splits.listFiles { f -> f.name.endsWith(".apk", true) }?.sortedBy { it.name }.orEmpty()
+            if (apks.isEmpty()) throw IllegalStateException("No APK files found in the input")
+            val input = if (apks.size == 1) apks[0] else {
+                log(Level.INFO, "${apks.size} split APKs found - merging before decompile")
+                File(work, "merged.apk").also { merge(splits, it) }
+            }
+            val (label, version) = readInfo(input)
+            val clean = label.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifEmpty { "app" }
+            val name = "${clean}_v${version.replace(Regex("[^A-Za-z0-9._-]+"), "_")}_src"
+            val outDir = File(ctx.filesDir, "decompiled/$name")
+            outDir.deleteRecursively()
+
+            ui.progress(55, "Decompiling")
+            log(Level.STEP, "Decompiling ${input.name} (${size(input)})")
+            decode(input, outDir, full)
+
+            val files = outDir.walkTopDown().filter { it.isFile }.toList()
+            if (files.isEmpty()) throw IllegalStateException("Decompiler produced no files")
+            log(Level.SUCCESS, "Decompiled ${files.size} files")
+            val smali = files.count { it.name.endsWith(".smali") }
+            val xml = files.count { it.name.endsWith(".xml") }
+            log(Level.INFO, "XML files: $xml  •  Smali files: $smali")
+
+            ui.progress(85, "Packing project zip")
+            log(Level.STEP, "Packing project into zip")
+            val outBase = File(ctx.cacheDir, "out").apply { deleteRecursively(); mkdirs() }
+            val zip = File(outBase, "$name.zip")
+            zipDir(outDir, zip)
+            log(Level.SUCCESS, "Zip size: ${size(zip)}")
+
+            ui.progress(93, "Saving output")
+            val savedTo = save(zip, zip.name, "application/zip")
+            log(Level.SUCCESS, "Saved: $savedTo")
+            log(Level.SUCCESS, "Done in ${"%.1f".format((System.currentTimeMillis() - t0) / 1000.0)}s")
+            ui.progress(100, "Completed")
+            Prefs.addHistory(JSONObject().apply {
+                put("name", zip.name); put("label", "$label (decompiled)"); put("path", savedTo)
+                put("size", zip.length()); put("time", System.currentTimeMillis()); put("signed", false); put("type", "decompile")
+            })
+            return Output(zip, zip.name, savedTo, label, false, outDir)
+        } finally {
+            if (Prefs.deleteTemp) work.deleteRecursively()
+        }
+    }
+
+    private fun decode(apk: File, out: File, full: Boolean) {
+        val args = mutableListOf("d", "-i", apk.absolutePath, "-o", out.absolutePath, "-f")
+        if (!full) args.add("-dex")
+        if (runEditorCli(args) && out.walkTopDown().any { it.isFile }) return
+        log(Level.WARN, "CLI decoder unavailable, using resource decoder fallback")
+        out.deleteRecursively(); out.mkdirs()
+        try {
+            val modCls = Class.forName("com.reandroid.apk.ApkModule")
+            val mod = modCls.getMethod("loadApkFile", File::class.java).invoke(null, apk)!!
+            val decCls = Class.forName("com.reandroid.apk.ApkModuleXmlDecoder")
+            val ctor = decCls.constructors.first { it.parameterTypes.size == 1 && it.parameterTypes[0].isInstance(mod) }
+            val dec = ctor.newInstance(mod)
+            Refl.call(dec, "decode", out)
+            log(Level.SUCCESS, "Resources decoded to XML")
+            if (full) log(Level.WARN, "Smali output not supported by fallback decoder - raw dex files kept")
+            return
+        } catch (t: Throwable) {
+            val e = if (t is InvocationTargetException) t.targetException ?: t else t
+            log(Level.ERROR, "Resource decoder failed: ${e.message}")
+        }
+        log(Level.WARN, "Extracting raw APK contents instead")
+        out.deleteRecursively(); out.mkdirs()
+        ZipFile(apk).use { z ->
+            z.entries().toList().filter { !it.isDirectory && !it.name.contains("..") }.forEach { e ->
+                val f = File(out, e.name); f.parentFile?.mkdirs()
+                z.getInputStream(e).use { i -> f.outputStream().use { i.copyTo(it) } }
+            }
+        }
+    }
+
+    private class LineStream(val onLine: (String) -> Unit) : OutputStream() {
+        private val buf = StringBuilder()
+        override fun write(b: Int) {
+            if (b == '\n'.code) { val l = buf.toString().trimEnd(); buf.setLength(0); if (l.isNotBlank()) onLine(l) }
+            else buf.append(b.toChar())
+        }
+    }
+
+    private fun runEditorCli(args: List<String>): Boolean {
+        val cls = try { Class.forName("com.reandroid.apkeditor.Main") } catch (_: Throwable) { return false }
+        val m = cls.methods.firstOrNull {
+            it.name == "execute" && Modifier.isStatic(it.modifiers) &&
+                it.parameterTypes.size == 1 && it.parameterTypes[0] == Array<String>::class.java
+        } ?: return false
+        val oldOut = System.out; val oldErr = System.err
+        val ps = PrintStream(LineStream { line ->
+            val lvl = if (line.contains("error", true) || line.contains("exception", true)) Level.ERROR else Level.INFO
+            if (lvl == Level.ERROR || Prefs.verboseLogs || !line.startsWith("  ")) log(lvl, line)
+        }, true)
+        System.setOut(ps); System.setErr(ps)
+        return try {
+            log(Level.VERBOSE, "APKEditor ${args.joinToString(" ")}")
+            val r = m.invoke(null, args.toTypedArray() as Any)
+            r == null || r == 0
+        } catch (t: Throwable) {
+            val e = if (t is InvocationTargetException) t.targetException ?: t else t
+            log(Level.ERROR, "Decoder error: ${e.message}")
+            false
+        } finally {
+            ps.flush(); System.setOut(oldOut); System.setErr(oldErr)
+        }
+    }
+
+    private fun zipDir(dir: File, zip: File) {
+        ZipOutputStream(zip.outputStream().buffered()).use { zos ->
+            dir.walkTopDown().filter { it.isFile }.forEach { f ->
+                zos.putNextEntry(ZipEntry(dir.name + "/" + f.relativeTo(dir).path))
+                f.inputStream().use { it.copyTo(zos) }
+                zos.closeEntry()
+            }
         }
     }
 
@@ -303,13 +440,13 @@ class Converter(private val ctx: Context, private val ui: Listener) {
         return label to (pi.versionName ?: "0")
     }
 
-    private fun save(file: File, name: String): String {
+    private fun save(file: File, name: String, mime: String = "application/vnd.android.package-archive"): String {
         Prefs.outputUri?.let { s ->
             try {
                 val tree = DocumentFile.fromTreeUri(ctx, Uri.parse(s))
                 if (tree != null && tree.canWrite()) {
                     tree.findFile(name)?.delete()
-                    val doc = tree.createFile("application/vnd.android.package-archive", name)
+                    val doc = tree.createFile(mime, name)
                         ?: throw IllegalStateException("createFile failed")
                     ctx.contentResolver.openOutputStream(doc.uri)!!.use { o -> file.inputStream().use { it.copyTo(o) } }
                     return "${Prefs.outputLabel()}/${doc.name ?: name}"
@@ -322,7 +459,7 @@ class Converter(private val ctx: Context, private val ui: Listener) {
         if (Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply {
                 put(MediaStore.Downloads.DISPLAY_NAME, name)
-                put(MediaStore.Downloads.MIME_TYPE, "application/vnd.android.package-archive")
+                put(MediaStore.Downloads.MIME_TYPE, mime)
                 put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/ApksToApk")
             }
             val uri = ctx.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)

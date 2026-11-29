@@ -52,8 +52,15 @@ class MainActivity : AppCompatActivity() {
     private var filter = 0
     private var lastShowSystem = Prefs.showSystem
 
+    private var pickMode = "convert"
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { openConvert(fileUri = it) }
+        if (uri == null) return@registerForActivityResult
+        when (pickMode) {
+            "decompile" -> chooseDecompile { m -> openConvert(fileUri = uri, mode = m) }
+            "analyze" -> startActivity(Intent(this, AnalyzerActivity::class.java).setData(uri)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+            else -> openConvert(fileUri = uri)
+        }
     }
 
     private val pickFolder = registerForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -153,6 +160,9 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_signature -> { signSwitch?.toggle(); return@setNavigationItemSelectedListener true }
                 R.id.nav_output -> outputDialog()
                 R.id.nav_pick -> pickInput()
+                R.id.nav_decompile -> pickInput("decompile")
+                R.id.nav_analyzer -> pickInput("analyze")
+                R.id.nav_projects -> FileBrowserActivity.open(this, File(filesDir, "decompiled").apply { mkdirs() }, "Decompiled Projects")
                 R.id.nav_history -> startActivity(Intent(this, HistoryActivity::class.java))
                 R.id.nav_settings -> startActivity(Intent(this, SettingsActivity::class.java))
                 R.id.nav_about -> aboutDialog()
@@ -194,7 +204,8 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun pickInput() {
+    private fun pickInput(mode: String = "convert") {
+        pickMode = mode
         pickFile.launch(arrayOf("application/octet-stream", "application/zip", "application/vnd.android.package-archive", "*/*"))
     }
 
@@ -282,15 +293,34 @@ class MainActivity : AppCompatActivity() {
                     "Type: " + if (split) "Split APK (base + ${app.splits} splits)" else "Single APK"
             )
             .setPositiveButton(if (split) "Convert to APK" else "Extract APK") { _, _ -> openConvert(pkg = app.pkg) }
-            .setNeutralButton("App info") { _, _ ->
-                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")))
-            }
+            .setNeutralButton("More") { _, _ -> moreDialog(app) }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
-    private fun openConvert(pkg: String? = null, fileUri: Uri? = null) {
-        val i = Intent(this, ConvertActivity::class.java)
+    private fun moreDialog(app: AppItem) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(app.label)
+            .setItems(arrayOf("Decompile APK", "Analyze APK", "App info")) { _, w ->
+                when (w) {
+                    0 -> chooseDecompile { m -> openConvert(pkg = app.pkg, mode = m) }
+                    1 -> startActivity(Intent(this, AnalyzerActivity::class.java).putExtra("pkg", app.pkg))
+                    else -> startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.pkg}")))
+                }
+            }.show()
+    }
+
+    private fun chooseDecompile(onPick: (String) -> Unit) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle("Decompile mode")
+            .setIcon(R.drawable.ic_code)
+            .setItems(arrayOf("Full (resources XML + smali code)", "Resources only (XML, raw dex)")) { _, w ->
+                onPick(if (w == 0) "full" else "res")
+            }.show()
+    }
+
+    private fun openConvert(pkg: String? = null, fileUri: Uri? = null, mode: String = "convert") {
+        val i = Intent(this, ConvertActivity::class.java).putExtra("mode", mode)
         if (pkg != null) i.putExtra("pkg", pkg)
         if (fileUri != null) { i.data = fileUri; i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
         startActivity(i)

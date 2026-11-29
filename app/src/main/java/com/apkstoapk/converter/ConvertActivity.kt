@@ -57,6 +57,7 @@ class ConvertActivity : AppCompatActivity(), Converter.Listener {
     private var output: Converter.Output? = null
     private var baseStatus = "Starting"
     private var dots = 0
+    private var mode = "convert"
 
     private val dotRunnable = object : Runnable {
         override fun run() {
@@ -117,6 +118,8 @@ class ConvertActivity : AppCompatActivity(), Converter.Listener {
             }
         })
 
+        mode = intent.getStringExtra("mode") ?: "convert"
+        if (mode != "convert") toolbar.title = "Decompiling"
         val pkg = intent.getStringExtra("pkg")
         val uri = intent.data
         val source: Converter.Source = when {
@@ -152,7 +155,10 @@ class ConvertActivity : AppCompatActivity(), Converter.Listener {
         log(Level.INFO, "Signature: ${if (Prefs.signEnabled) "ON" else "OFF"}  •  Output: ${Prefs.outputLabel()}")
         lifecycleScope.launch {
             try {
-                val out = withContext(Dispatchers.IO) { Converter(applicationContext, this@ConvertActivity).run(source) }
+                val out = withContext(Dispatchers.IO) {
+                    val c = Converter(applicationContext, this@ConvertActivity)
+                    if (mode == "convert") c.run(source) else c.decompile(source, mode == "full")
+                }
                 onSuccess(out)
             } catch (t: Throwable) {
                 onFail(t)
@@ -192,6 +198,15 @@ class ConvertActivity : AppCompatActivity(), Converter.Listener {
         progress.setProgressCompat(100, true)
         percent.text = "100%"
         showResult(true, out.name, "Saved to ${out.savedTo}")
+        val folder = out.folder
+        if (folder != null) {
+            findViewById<MaterialButton>(R.id.btn_install).apply {
+                text = "Browse"; setIconResource(R.drawable.ic_folder)
+                setOnClickListener { FileBrowserActivity.open(this@ConvertActivity, folder) }
+            }
+            findViewById<MaterialButton>(R.id.btn_share).setOnClickListener { share(out.file, "application/zip") }
+            return
+        }
         findViewById<MaterialButton>(R.id.btn_install).apply {
             isEnabled = out.signed
             setOnClickListener { install(out.file) }
@@ -246,13 +261,13 @@ class ConvertActivity : AppCompatActivity(), Converter.Listener {
         )
     }
 
-    private fun share(f: File) {
+    private fun share(f: File, mime: String = "application/vnd.android.package-archive") {
         val uri = FileProvider.getUriForFile(this, "$packageName.provider", f)
         startActivity(
             Intent.createChooser(
-                Intent(Intent.ACTION_SEND).setType("application/vnd.android.package-archive")
+                Intent(Intent.ACTION_SEND).setType(mime)
                     .putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                "Share APK"
+                "Share"
             )
         )
     }
