@@ -64,7 +64,7 @@ class FileManagerViewModel : ViewModel() {
     }
 
     fun toggleHidden() { showHidden = !showHidden; refreshAll() }
-    fun setSort(m: SortMode) { sort = m; refreshAll() }
+    fun changeSort(m: SortMode) { sort = m; refreshAll() }
 
     private fun selectedFiles(p: PaneState) = p.shown.filter { it.path in p.selected }
 

@@ -77,7 +77,7 @@ fun ManagerScreen(vm: FileManagerViewModel, onOpenFile: (File) -> Unit) {
                             SortMode.values().forEach { m ->
                                 DropdownMenuItem(
                                     text = { Text("Sort by ${m.label}" + if (vm.sort == m) "  ✓" else "") },
-                                    onClick = { menu = false; vm.setSort(m) })
+                                    onClick = { menu = false; vm.changeSort(m) })
                             }
                         }
                     }
