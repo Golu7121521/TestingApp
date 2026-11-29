@@ -1,4 +1,0 @@
-<menu xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto">
-    <item android:id="@+id/action_copy_logs" android:icon="@drawable/ic_copy" android:title="Copy logs" app:showAsAction="ifRoom" />
-    <item android:id="@+id/action_share_logs" android:title="Share logs" app:showAsAction="never" />
-</menu>

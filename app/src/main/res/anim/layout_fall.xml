@@ -1,1 +1,0 @@
-<layoutAnimation xmlns:android="http://schemas.android.com/apk/res/android" android:animation="@anim/item_fall" android:delay="12%" android:animationOrder="normal" />

@@ -1,6 +1,1 @@
-<resources>
-    <string name="app_name">APKS to APK</string>
-    <string name="drawer_open">Open menu</string>
-    <string name="drawer_close">Close menu</string>
-    <string name="search_hint">Search installed apps</string>
-</resources>
+<resources><string name="app_name">Dual File Manager</string></resources>

@@ -1,9 +1,8 @@
-name: Build & Release APK
+name: Build and Release APK
 
 on:
   push:
-    branches: [ '**' ]
-    tags-ignore: [ '**' ]
+    branches: ["**"]
 
 permissions:
   contents: write
@@ -12,49 +11,33 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: "17"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.9'
+          gradle-version: "8.9"
 
-      - name: Download merge engine (APKEditor)
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Create signing key if missing
         run: |
-          mkdir -p app/libs
-          gh release download -R REAndroid/APKEditor --pattern 'APKEditor-*.jar' -O app/libs/APKEditor.jar --clobber
-          # remove classes that clash with Android / other deps
-          for p in 'module-info.class' 'META-INF/versions/*' 'com/android/apksig/*' 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA'; do
-            zip -q -d app/libs/APKEditor.jar "$p" || true
-          done
-          ls -la app/libs
+          if [ ! -f app/release.jks ]; then
+            keytool -genkeypair -keystore app/release.jks -storepass android -keypass android \
+              -alias release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DualFileManager"
+          fi
 
-      - name: Build release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
-
-      - name: Rename APK
-        run: |
-          VER="1.0.${{ github.run_number }}"
-          mkdir -p out
-          cp app/build/outputs/apk/release/app-release.apk "out/ApksToApk-v${VER}-arm64-v8a.apk"
-          echo "VER=${VER}" >> $GITHUB_ENV
+      - name: Build release APK (arm64-v8a)
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ env.VER }}
-          name: APKS to APK v${{ env.VER }}
-          body: |
-            Automatic build from commit ${{ github.sha }}
-            Architecture: arm64-v8a
-          files: out/*.apk
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk DualFileManager-arm64-v8a.apk
+          gh release create "v1.0.${{ github.run_number }}" DualFileManager-arm64-v8a.apk \
+            --target "${{ github.sha }}" \
+            --title "Dual File Manager v1.0.${{ github.run_number }}" \
+            --notes "Automatic build from commit ${{ github.sha }} (arm64-v8a)."

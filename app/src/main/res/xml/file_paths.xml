@@ -1,5 +1,1 @@
-<?xml version="1.0" encoding="utf-8"?>
-<paths>
-    <cache-path name="out" path="out/" />
-    <cache-path name="logs" path="logs/" />
-</paths>
+<?xml version="1.0" encoding="utf-8"?><paths><root-path name="root" path="." /></paths>
