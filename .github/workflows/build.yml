@@ -1,11 +1,9 @@
-name: Build arm64 APK
+name: Build & Release APK
 
-# Runs automatically on every push to a branch.
-# Only branch pushes trigger it, so the release tags created below do not start a new build.
 on:
   push:
-    branches:
-      - '**'
+    branches: [ '**' ]
+    tags-ignore: [ '**' ]
 
 permissions:
   contents: write
@@ -14,48 +12,49 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # The runner already has the Android SDK installed. Install only the
-      # components the app needs, and skip android-actions/setup-android,
-      # which fails because it tries to install the obsolete 'tools' package.
-      - name: Install Android SDK components
-        run: |
-          export ANDROID_HOME="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
-
-      - name: Set up Gradle
+      - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.9'
 
-      - name: Build arm64 release APK
-        run: gradle :app:assembleRelease --no-daemon
-
-      - name: Locate APK
-        id: apk
+      - name: Download merge engine (APKEditor)
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          APK=$(find app/build/outputs/apk/release -name '*arm64*.apk' | head -n 1)
-          if [ -z "$APK" ]; then
-            echo "No arm64 APK found" >&2
-            exit 1
-          fi
-          echo "path=$APK" >> "$GITHUB_OUTPUT"
+          mkdir -p app/libs
+          gh release download -R REAndroid/APKEditor --pattern 'APKEditor-*.jar' -O app/libs/APKEditor.jar --clobber
+          # remove classes that clash with Android / other deps
+          for p in 'module-info.class' 'META-INF/versions/*' 'com/android/apksig/*' 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA'; do
+            zip -q -d app/libs/APKEditor.jar "$p" || true
+          done
+          ls -la app/libs
 
-      - name: Publish APK to Releases
+      - name: Build release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          VER="1.0.${{ github.run_number }}"
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk "out/ApksToApk-v${VER}-arm64-v8a.apk"
+          echo "VER=${VER}" >> $GITHUB_ENV
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }}
-          files: ${{ steps.apk.outputs.path }}
+          tag_name: v${{ env.VER }}
+          name: APKS to APK v${{ env.VER }}
+          body: |
+            Automatic build from commit ${{ github.sha }}
+            Architecture: arm64-v8a
+          files: out/*.apk
           make_latest: true

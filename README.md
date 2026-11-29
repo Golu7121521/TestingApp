@@ -1,21 +1,18 @@
-# Voice Story Maker
+# APKS to APK
 
-An Android app that turns typed text into an audio file (WAV) using the phone's
-built-in text-to-speech engine. It works offline.
+Android app that converts split APK bundles (**.apks, .xapk, .apkm, .zip**) and installed split apps into a single installable **.apk**.
 
 ## Features
-- Type or paste a story, then create a WAV audio file
-- Choose a voice from the voices installed on your phone
-- Adjust pitch (lower = deeper voice) and speed
-- Preview the voice before creating the file
-- Long stories are split into parts automatically and joined into one file
-- Share the finished file from the app
+- Installed apps list with search, filter chips (All / Split / Single) and sort
+- Navigation drawer: Signature ON/OFF, Output folder, Pick file, History, Settings, About
+- Live animated logs during conversion, progress bar, copy/share logs
+- Built-in signing (v1 + v2 + v3), Install & Share buttons after conversion
+- Device-ABI-only option, verbose logs, auto-install, dark/light theme, dynamic colors
+- Open .apks/.xapk files directly from a file manager
 
-## Building
-Pushing to any branch starts a GitHub Actions build automatically.
-The arm64-v8a APK is published under the **Releases** section of the repository.
+## Build (GitHub Actions only, no PC needed)
+1. Create a new GitHub repository and upload all files of this zip (keep the folder structure, including `.github`).
+2. Every push starts the build automatically.
+3. When finished, the APK (`ApksToApk-v1.0.X-arm64-v8a.apk`) appears in **Releases** (no artifacts are used).
 
-## Tips for a deeper male voice
-Voice quality depends on the TTS engine on your phone (usually Google's Text-to-speech).
-Install more English voices from your phone's Settings > Accessibility > Text-to-speech,
-then pick one in the app's Voice list.
+The merge engine (REAndroid APKEditor) is downloaded automatically during the build.

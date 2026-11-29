@@ -1,0 +1,14 @@
+<resources>
+    <color name="primary">#5B5BD6</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="primary_container">#E1E0FF</color>
+    <color name="on_primary_container">#14125E</color>
+    <color name="secondary">#00A884</color>
+    <color name="secondary_container">#C8F5E6</color>
+    <color name="launcher_bg">#5B5BD6</color>
+    <color name="term_bg">#0D1117</color>
+    <color name="term_text">#C9D1D9</color>
+    <color name="term_dim">#6E7681</color>
+    <color name="ok">#2EA043</color>
+    <color name="fail">#E5534B</color>
+</resources>

@@ -1,24 +1,6 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Voice Story Maker</string>
-    <string name="title">Voice Story Maker</string>
-    <string name="story_hint">Type or paste your story here…</string>
-    <string name="voice_label">Voice</string>
-    <string name="pitch_label">Pitch (lower = deeper voice)</string>
-    <string name="speed_label">Speed</string>
-    <string name="preview">Preview</string>
-    <string name="create_audio">Create Audio File</string>
-    <string name="share">Share Audio</string>
-    <string name="share_chooser_title">Share audio file</string>
-    <string name="default_voice">System default voice</string>
-    <string name="preview_text">Hello, this is a preview of your story voice.</string>
-
-    <string name="status_starting">Starting text-to-speech engine…</string>
-    <string name="status_ready">Ready. Type a story to begin.</string>
-    <string name="status_no_engine">No text-to-speech engine found. Please install or enable one in your phone\'s Settings.</string>
-    <string name="status_empty">Please type a story first.</string>
-    <string name="status_empty_share">Create an audio file first.</string>
-    <string name="status_creating">Creating part %1$d of %2$d…</string>
-    <string name="status_saved">Saved to: %1$s</string>
-    <string name="status_error">Could not create the audio. Please try again.</string>
+    <string name="app_name">APKS to APK</string>
+    <string name="drawer_open">Open menu</string>
+    <string name="drawer_close">Close menu</string>
+    <string name="search_hint">Search installed apps</string>
 </resources>
