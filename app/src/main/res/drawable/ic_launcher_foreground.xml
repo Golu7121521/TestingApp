@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.65"
+        android:scaleY="0.65"
+        android:translateX="18.9"
+        android:translateY="18.9">
+        <!-- Outer body -->
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M26,14h56c6.6,0 12,5.4 12,12v56c0,6.6 -5.4,12 -12,12H26c-6.6,0 -12,-5.4 -12,-12V26C14,19.4 19.4,14 26,14z" />
+        <!-- Display screen -->
+        <path
+            android:fillColor="#E8EAF6"
+            android:pathData="M24,24h60v18H24z" />
+        <!-- Plus symbol -->
+        <path
+            android:fillColor="#1A237E"
+            android:pathData="M34,52h4v6h6v4h-6v6h-4v-6h-6v-4h6z" />
+        <!-- Minus symbol -->
+        <path
+            android:fillColor="#1A237E"
+            android:pathData="M62,58h16v4H62z" />
+        <!-- Multiply symbol -->
+        <path
+            android:fillColor="#1A237E"
+            android:pathData="M30.5,74.3l2.8,-2.8l4.7,4.7l4.7,-4.7l2.8,2.8l-4.7,4.7l4.7,4.7l-2.8,2.8l-4.7,-4.7l-4.7,4.7l-2.8,-2.8l4.7,-4.7z" />
+        <!-- Equals badge -->
+        <path
+            android:fillColor="#00BFA5"
+            android:pathData="M60,72h20c2.2,0 4,1.8 4,4v8c0,2.2 -1.8,4 -4,4H60c-2.2,0 -4,-1.8 -4,-4v-8C56,73.8 57.8,72 60,72z" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M64,77h12v2.5H64zM64,81.5h12v2.5H64z" />
+    </group>
+</vector>
