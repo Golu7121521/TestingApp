@@ -25,6 +25,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+          accept-android-sdk-licenses: true
 
       - name: Setup Gradle & Caching
         uses: gradle/actions/setup-gradle@v4
@@ -46,7 +49,6 @@ jobs:
         id: verify_apk
         run: |
           set -e
-          echo "Searching for generated release APKs..."
           find app/build/outputs/apk/release -type f -name "*.apk"
 
           APK_PATH=$(find app/build/outputs/apk/release -type f -name "*arm64-v8a*.apk" | head -n 1)
@@ -60,19 +62,15 @@ jobs:
           fi
 
           if [ ! -s "$APK_PATH" ]; then
-            echo "ERROR: Generated APK is empty (0 bytes)!"
+            echo "ERROR: Generated APK is empty!"
             exit 1
           fi
 
-          # Verify APK contents: ensure no non-arm64 native libraries exist
           APK_ENTRIES=$(unzip -l "$APK_PATH" | awk '{print $4}')
           if echo "$APK_ENTRIES" | grep -E "^lib/(armeabi-v7a|x86|x86_64)/"; then
             echo "ERROR: Non-ARM64 native libraries detected in APK!"
             exit 1
           fi
-
-          echo "Verified APK path: $APK_PATH"
-          ls -lh "$APK_PATH"
 
           mkdir -p release_output
           FINAL_APK="release_output/Advanced-Calculator-arm64-v8a.apk"
@@ -109,15 +107,11 @@ jobs:
           body: |
             ## Advanced Calculator – Automated ARM64 Build
 
-            - **Architecture:** `arm64-v8a` (64-bit Android devices only)
+            - **Architecture:** `arm64-v8a`
             - **Build Date:** ${{ steps.release_meta.outputs.readable_date }}
             - **Commit SHA:** `${{ steps.release_meta.outputs.short_sha }}`
 
-            ### Installation Instructions (Android Phone)
-            1. Expand **Assets** below and tap **`Advanced-Calculator-arm64-v8a.apk`** to download.
-            2. Open the downloaded `.apk` file from your browser or File Manager.
-            3. If prompted, allow **"Install from unknown sources"** for your browser/file manager.
-            4. Tap **Install** and launch **Advanced Calculator**.
+            Download **`Advanced-Calculator-arm64-v8a.apk`** from Assets below to install on your ARM64 Android device.
           files: |
             release_output/Advanced-Calculator-arm64-v8a.apk
             release_output/Advanced-Calculator-arm64-v8a.apk.sha256
