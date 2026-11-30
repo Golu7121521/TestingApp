@@ -20,13 +20,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
-
-        ndk {
-            abiFilters.clear()
-            abiFilters += "arm64-v8a"
-        }
     }
 
+    // Configure APK splits to produce ONLY a single arm64-v8a APK (no universal, no x86/armeabi)
     splits {
         abi {
             isEnable = true
