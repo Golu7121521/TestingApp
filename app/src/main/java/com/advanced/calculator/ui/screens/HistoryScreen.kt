@@ -53,28 +53,18 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(
-    viewModel: CalculatorViewModel,
-    onReuseExpression: (String) -> Unit
-) {
+fun HistoryScreen(viewModel: CalculatorViewModel, onReuseExpression: (String) -> Unit) {
     val historyList by viewModel.historyList.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showClearConfirm by remember { mutableStateOf(false) }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-    ) {
+    Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         TopAppBar(
-            title = { Text("Calculation History", style = MaterialTheme.typography.titleLarge) },
+            title = { Text("Calculation History") },
             actions = {
                 if (historyList.isNotEmpty()) {
                     IconButton(onClick = { showClearConfirm = true }) {
-                        Icon(
-                            imageVector = Icons.Outlined.DeleteSweep,
-                            contentDescription = "Clear All History"
-                        )
+                        Icon(Icons.Outlined.DeleteSweep, contentDescription = "Clear All History")
                     }
                 }
             },
@@ -82,100 +72,45 @@ fun HistoryScreen(
         )
 
         if (historyList.isEmpty()) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center
-            ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Outlined.History,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(bottom = 12.dp)
-                    )
-                    Text(
-                        text = "No calculations yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = "Press '=' in the calculator to save entries",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Icon(Icons.Outlined.History, contentDescription = null, modifier = Modifier.padding(bottom = 12.dp))
+                    Text("No calculations yet", style = MaterialTheme.typography.titleMedium)
+                    Text("Press '=' in the calculator to save entries", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         } else {
-            val dateFormatter = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
+            val fmt = remember { SimpleDateFormat("dd MMM, HH:mm", Locale.US) }
+            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(historyList, key = { it.id }) { item ->
                     Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable {
-                                onReuseExpression(item.expression)
-                                Toast.makeText(context, "Expression loaded", Toast.LENGTH_SHORT).show()
-                            },
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable {
+                            onReuseExpression(item.expression)
+                            Toast.makeText(context, "Expression loaded", Toast.LENGTH_SHORT).show()
+                        },
                         shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surface,
                         tonalElevation = 2.dp
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = "${dateFormatter.format(Date(item.timestamp))} • ${item.angleMode}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text("${fmt.format(Date(item.timestamp))} • ${item.angleMode}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row {
-                                    IconButton(
-                                        onClick = {
-                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                            clipboard.setPrimaryClip(ClipData.newPlainText("Result", item.result))
-                                            Toast.makeText(context, "Copied: ${item.result}", Toast.LENGTH_SHORT).show()
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.ContentCopy,
-                                            contentDescription = "Copy Result",
-                                            tint = MaterialTheme.colorScheme.primary
-                                        )
+                                    IconButton(onClick = {
+                                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                        cb.setPrimaryClip(ClipData.newPlainText("Result", item.result))
+                                        Toast.makeText(context, "Copied: ${item.result}", Toast.LENGTH_SHORT).show()
+                                    }) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = "Copy Result", tint = MaterialTheme.colorScheme.primary)
                                     }
-                                    IconButton(
-                                        onClick = { viewModel.deleteHistoryEntry(item.id) }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Delete,
-                                            contentDescription = "Delete Entry",
-                                            tint = MaterialTheme.colorScheme.error
-                                        )
+                                    IconButton(onClick = { viewModel.deleteHistoryEntry(item.id) }) {
+                                        Icon(Icons.Outlined.Delete, contentDescription = "Delete Entry", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
-                            Text(
-                                text = item.expression,
-                                style = MaterialTheme.typography.bodyLarge,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Text(item.expression, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "= ${item.result}",
-                                style = MaterialTheme.typography.headlineMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
+                            Text("= ${item.result}", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -187,20 +122,13 @@ fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("Clear All History?") },
-            text = { Text("This will permanently delete all saved calculations.") },
+            text = { Text("Delete all saved calculation history?") },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.clearAllHistory()
-                    showClearConfirm = false
-                }) {
+                TextButton(onClick = { viewModel.clearAllHistory(); showClearConfirm = false }) {
                     Text("Clear All", color = MaterialTheme.colorScheme.error)
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { showClearConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
+            dismissButton = { TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") } }
         )
     }
 }

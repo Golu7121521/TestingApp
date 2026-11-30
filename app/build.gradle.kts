@@ -21,14 +21,12 @@ android {
             useSupportLibrary = true
         }
 
-        // Restrict native libraries strictly to arm64-v8a
         ndk {
             abiFilters.clear()
             abiFilters += "arm64-v8a"
         }
     }
 
-    // Configure APK splits to produce ONLY a single arm64-v8a APK (no universal, no x86/armeabi)
     splits {
         abi {
             isEnable = true
@@ -39,7 +37,6 @@ android {
     }
 
     signingConfigs {
-        // Uses standard Android debug keystore so release builds install cleanly on devices out-of-the-box
         getByName("debug") {
             enableV1Signing = true
             enableV2Signing = true
@@ -96,26 +93,20 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.activity:activity-compose:1.9.3")
 
-    // Compose UI & Material 3
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // Navigation
     implementation("androidx.navigation:navigation-compose:2.8.4")
 
-    // Room Database for Calculation History
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
 
-    // DataStore Preferences for Settings & Memory persistence
     implementation("androidx.datastore:datastore-preferences:1.1.1")
-
-    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

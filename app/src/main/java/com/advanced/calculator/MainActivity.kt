@@ -17,19 +17,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-
         setContent {
             val calculatorViewModel: CalculatorViewModel = viewModel()
             val settings by calculatorViewModel.settings.collectAsStateWithLifecycle()
-
             LaunchedEffect(settings.keepScreenAwake) {
-                if (settings.keepScreenAwake) {
-                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                }
+                if (settings.keepScreenAwake) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-
             AdvancedCalculatorTheme(themeMode = settings.themeMode) {
                 AppNavigation(viewModel = calculatorViewModel)
             }

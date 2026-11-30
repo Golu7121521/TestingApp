@@ -15,11 +15,7 @@ import kotlinx.coroutines.flow.map
 
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "calculator_settings")
 
-enum class AppThemeMode(val label: String) {
-    SYSTEM("System Default"),
-    LIGHT("Light Theme"),
-    DARK("Dark Theme")
-}
+enum class AppThemeMode { SYSTEM, LIGHT, DARK }
 
 data class UserSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
@@ -34,7 +30,6 @@ data class UserSettings(
 )
 
 class UserPreferencesRepository(private val context: Context) {
-
     private object Keys {
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
@@ -48,12 +43,8 @@ class UserPreferencesRepository(private val context: Context) {
     }
 
     val userSettingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
-        val themeStr = prefs[Keys.THEME_MODE] ?: AppThemeMode.SYSTEM.name
-        val theme = runCatching { AppThemeMode.valueOf(themeStr) }.getOrDefault(AppThemeMode.SYSTEM)
-
-        val angleStr = prefs[Keys.ANGLE_MODE] ?: AngleMode.DEG.name
-        val angle = runCatching { AngleMode.valueOf(angleStr) }.getOrDefault(AngleMode.DEG)
-
+        val theme = runCatching { AppThemeMode.valueOf(prefs[Keys.THEME_MODE] ?: AppThemeMode.SYSTEM.name) }.getOrDefault(AppThemeMode.SYSTEM)
+        val angle = runCatching { AngleMode.valueOf(prefs[Keys.ANGLE_MODE] ?: AngleMode.DEG.name) }.getOrDefault(AngleMode.DEG)
         UserSettings(
             themeMode = theme,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
@@ -67,39 +58,13 @@ class UserPreferencesRepository(private val context: Context) {
         )
     }
 
-    suspend fun setThemeMode(mode: AppThemeMode) {
-        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
-    }
-
-    suspend fun setHapticFeedback(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled }
-    }
-
-    suspend fun setButtonSound(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.BUTTON_SOUND] = enabled }
-    }
-
-    suspend fun setDecimalPrecision(precision: Int) {
-        context.dataStore.edit { it[Keys.DECIMAL_PRECISION] = precision.coerceIn(0, 12) }
-    }
-
-    suspend fun setAngleMode(mode: AngleMode) {
-        context.dataStore.edit { it[Keys.ANGLE_MODE] = mode.name }
-    }
-
-    suspend fun setThousandsSeparator(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.THOUSANDS_SEPARATOR] = enabled }
-    }
-
-    suspend fun setKeepScreenAwake(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.KEEP_SCREEN_AWAKE] = enabled }
-    }
-
-    suspend fun setScientificNotation(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SCIENTIFIC_NOTATION] = enabled }
-    }
-
-    suspend fun setMemoryValue(value: Double) {
-        context.dataStore.edit { it[Keys.MEMORY_VALUE] = value }
-    }
+    suspend fun setThemeMode(mode: AppThemeMode) { context.dataStore.edit { it[Keys.THEME_MODE] = mode.name } }
+    suspend fun setHapticFeedback(enabled: Boolean) { context.dataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled } }
+    suspend fun setButtonSound(enabled: Boolean) { context.dataStore.edit { it[Keys.BUTTON_SOUND] = enabled } }
+    suspend fun setDecimalPrecision(precision: Int) { context.dataStore.edit { it[Keys.DECIMAL_PRECISION] = precision.coerceIn(0, 12) } }
+    suspend fun setAngleMode(mode: AngleMode) { context.dataStore.edit { it[Keys.ANGLE_MODE] = mode.name } }
+    suspend fun setThousandsSeparator(enabled: Boolean) { context.dataStore.edit { it[Keys.THOUSANDS_SEPARATOR] = enabled } }
+    suspend fun setKeepScreenAwake(enabled: Boolean) { context.dataStore.edit { it[Keys.KEEP_SCREEN_AWAKE] = enabled } }
+    suspend fun setScientificNotation(enabled: Boolean) { context.dataStore.edit { it[Keys.SCIENTIFIC_NOTATION] = enabled } }
+    suspend fun setMemoryValue(value: Double) { context.dataStore.edit { it[Keys.MEMORY_VALUE] = value } }
 }

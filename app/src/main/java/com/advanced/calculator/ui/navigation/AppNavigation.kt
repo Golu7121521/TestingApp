@@ -37,12 +37,7 @@ import com.advanced.calculator.ui.screens.SettingsScreen
 import com.advanced.calculator.ui.screens.ToolsScreen
 import com.advanced.calculator.ui.viewmodel.CalculatorViewModel
 
-sealed class ScreenRoute(
-    val route: String,
-    val label: String,
-    val selectedIcon: ImageVector,
-    val unselectedIcon: ImageVector
-) {
+sealed class ScreenRoute(val route: String, val label: String, val selectedIcon: ImageVector, val unselectedIcon: ImageVector) {
     data object Calculator : ScreenRoute("calculator", "Calc", Icons.Filled.Calculate, Icons.Outlined.Calculate)
     data object Scientific : ScreenRoute("scientific", "Science", Icons.Filled.Functions, Icons.Outlined.Functions)
     data object Converter : ScreenRoute("converter", "Convert", Icons.Filled.SwapHoriz, Icons.Outlined.SwapHoriz)
@@ -54,23 +49,12 @@ sealed class ScreenRoute(
 @Composable
 fun AppNavigation(viewModel: CalculatorViewModel) {
     val navController = rememberNavController()
-    val items = listOf(
-        ScreenRoute.Calculator,
-        ScreenRoute.Scientific,
-        ScreenRoute.Converter,
-        ScreenRoute.Tools,
-        ScreenRoute.History,
-        ScreenRoute.Settings
-    )
-
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route
+    val items = listOf(ScreenRoute.Calculator, ScreenRoute.Scientific, ScreenRoute.Converter, ScreenRoute.Tools, ScreenRoute.History, ScreenRoute.Settings)
+    val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
 
     fun navigateToRoute(route: String) {
         navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
-            }
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
             launchSingleTop = true
             restoreState = true
         }
@@ -83,19 +67,8 @@ fun AppNavigation(viewModel: CalculatorViewModel) {
                 items.forEach { screen ->
                     val selected = currentRoute == screen.route
                     NavigationBarItem(
-                        icon = {
-                            Icon(
-                                imageVector = if (selected) screen.selectedIcon else screen.unselectedIcon,
-                                contentDescription = screen.label
-                            )
-                        },
-                        label = {
-                            Text(
-                                text = screen.label,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        },
+                        icon = { Icon(if (selected) screen.selectedIcon else screen.unselectedIcon, contentDescription = screen.label) },
+                        label = { Text(screen.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         selected = selected,
                         alwaysShowLabel = true,
                         onClick = { navigateToRoute(screen.route) }
@@ -104,45 +77,22 @@ fun AppNavigation(viewModel: CalculatorViewModel) {
             }
         }
     ) { innerPadding ->
-        NavHost(
-            navController = navController,
-            startDestination = ScreenRoute.Calculator.route,
-            modifier = Modifier.padding(innerPadding)
-        ) {
+        NavHost(navController = navController, startDestination = ScreenRoute.Calculator.route, modifier = Modifier.padding(innerPadding)) {
             composable(ScreenRoute.Calculator.route) {
-                CalculatorScreen(
-                    viewModel = viewModel,
-                    forceScientificMode = false,
-                    onNavigateToHistory = { navigateToRoute(ScreenRoute.History.route) },
-                    onNavigateToTools = { navigateToRoute(ScreenRoute.Tools.route) }
-                )
+                CalculatorScreen(viewModel, false, { navigateToRoute(ScreenRoute.History.route) }, { navigateToRoute(ScreenRoute.Tools.route) })
             }
             composable(ScreenRoute.Scientific.route) {
-                CalculatorScreen(
-                    viewModel = viewModel,
-                    forceScientificMode = true,
-                    onNavigateToHistory = { navigateToRoute(ScreenRoute.History.route) },
-                    onNavigateToTools = { navigateToRoute(ScreenRoute.Tools.route) }
-                )
+                CalculatorScreen(viewModel, true, { navigateToRoute(ScreenRoute.History.route) }, { navigateToRoute(ScreenRoute.Tools.route) })
             }
-            composable(ScreenRoute.Converter.route) {
-                ConverterScreen()
-            }
-            composable(ScreenRoute.Tools.route) {
-                ToolsScreen()
-            }
+            composable(ScreenRoute.Converter.route) { ConverterScreen() }
+            composable(ScreenRoute.Tools.route) { ToolsScreen() }
             composable(ScreenRoute.History.route) {
-                HistoryScreen(
-                    viewModel = viewModel,
-                    onReuseExpression = { expr ->
-                        viewModel.reuseHistoryExpression(expr)
-                        navigateToRoute(ScreenRoute.Calculator.route)
-                    }
-                )
+                HistoryScreen(viewModel) { expr ->
+                    viewModel.reuseHistoryExpression(expr)
+                    navigateToRoute(ScreenRoute.Calculator.route)
+                }
             }
-            composable(ScreenRoute.Settings.route) {
-                SettingsScreen(viewModel = viewModel)
-            }
+            composable(ScreenRoute.Settings.route) { SettingsScreen(viewModel) }
         }
     }
 }
