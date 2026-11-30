@@ -286,6 +286,7 @@ private fun EditorBody(vm: EditorViewModel, bg: Color, fg: Color) {
         val paint = remember { Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.MONOSPACE; textAlign = Paint.Align.RIGHT } }
         val highlighter = MatchHighlighter(vm.matches, vm.matchIndex, Color(0x66FFD54F), Color(0xAAFF9800))
         val boxMaxWidth = maxWidth
+        val boxMaxHeight = maxHeight
 
         LaunchedEffect(vm.jumpTick) {
             val lay = layout ?: return@LaunchedEffect
@@ -331,7 +332,7 @@ private fun EditorBody(vm: EditorViewModel, bg: Color, fg: Color) {
                     visualTransformation = highlighter,
                     onTextLayout = { layout = it },
                     modifier = (if (vm.wrap) Modifier.fillMaxWidth() else Modifier.widthIn(min = boxMaxWidth - gutterW))
-                        .heightIn(min = maxHeight)
+                        .heightIn(min = boxMaxHeight)
                         .padding(horizontal = 6.dp)
                 )
             }
