@@ -1,8 +1,8 @@
-name: Build arm64 APK and publish Release
+name: Build and Release APK
 
 on:
   push:
-  workflow_dispatch:
+    branches: ["**"]
 
 permissions:
   contents: write
@@ -16,37 +16,28 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-
-      - uses: android-actions/setup-android@v3
-        with:
-          # The default package list includes the obsolete "tools" package,
-          # which no longer exists and makes sdkmanager exit with code 1.
-          # The runner already ships the SDK; AGP downloads platform/build-tools
-          # on demand now that licenses are accepted by this action.
-          packages: ""
+          java-version: "17"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Unit tests (do not block the release)
-        continue-on-error: true
-        run: gradle --no-daemon :app:testDebugUnitTest
+      - name: Create signing key if missing
+        run: |
+          if [ ! -f app/release.jks ]; then
+            keytool -genkeypair -keystore app/release.jks -storepass android -keypass android \
+              -alias release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DualFileManager"
+          fi
 
       - name: Build release APK (arm64-v8a)
-        run: gradle --no-daemon :app:assembleRelease
-
-      - name: Prepare APK
-        run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/AdvancedFileManager-arm64-v8a.apk
+        run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Build ${{ github.run_number }}
-          body: "arm64-v8a APK built automatically from commit ${{ github.sha }}."
-          files: dist/AdvancedFileManager-arm64-v8a.apk
-          make_latest: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk DualFileManager-arm64-v8a.apk
+          gh release create "v1.0.${{ github.run_number }}" DualFileManager-arm64-v8a.apk \
+            --target "${{ github.sha }}" \
+            --title "Dual File Manager v1.0.${{ github.run_number }}" \
+            --notes "Automatic build from commit ${{ github.sha }} (arm64-v8a)."
