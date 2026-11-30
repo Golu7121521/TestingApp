@@ -1,8 +1,8 @@
-name: Build and Release APK
+name: Build arm64 APK and publish Release
 
 on:
   push:
-    branches: ["**"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -16,28 +16,31 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: 17
+
+      - uses: android-actions/setup-android@v3
 
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
 
-      - name: Create signing key if missing
-        run: |
-          if [ ! -f app/release.jks ]; then
-            keytool -genkeypair -keystore app/release.jks -storepass android -keypass android \
-              -alias release -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=DualFileManager"
-          fi
+      - name: Unit tests (do not block the release)
+        continue-on-error: true
+        run: gradle --no-daemon :app:testDebugUnitTest
 
       - name: Build release APK (arm64-v8a)
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Prepare APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/AdvancedFileManager-arm64-v8a.apk
 
       - name: Publish GitHub Release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cp app/build/outputs/apk/release/app-release.apk DualFileManager-arm64-v8a.apk
-          gh release create "v1.0.${{ github.run_number }}" DualFileManager-arm64-v8a.apk \
-            --target "${{ github.sha }}" \
-            --title "Dual File Manager v1.0.${{ github.run_number }}" \
-            --notes "Automatic build from commit ${{ github.sha }} (arm64-v8a)."
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Build ${{ github.run_number }}
+          body: "arm64-v8a APK built automatically from commit ${{ github.sha }}."
+          files: dist/AdvancedFileManager-arm64-v8a.apk
+          make_latest: true
