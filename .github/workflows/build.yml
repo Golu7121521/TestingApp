@@ -19,6 +19,12 @@ jobs:
           java-version: 17
 
       - uses: android-actions/setup-android@v3
+        with:
+          # The default package list includes the obsolete "tools" package,
+          # which no longer exists and makes sdkmanager exit with code 1.
+          # The runner already ships the SDK; AGP downloads platform/build-tools
+          # on demand now that licenses are accepted by this action.
+          packages: ""
 
       - uses: gradle/actions/setup-gradle@v4
         with:
