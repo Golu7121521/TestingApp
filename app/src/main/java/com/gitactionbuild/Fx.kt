@@ -19,7 +19,6 @@ import java.io.FilterInputStream
 import java.io.InputStream
 import kotlin.math.abs
 
-// Counts raw bytes read from the network so we can show clone progress.
 class CountIn(inp: InputStream, private val onRead: (Long) -> Unit) : FilterInputStream(inp) {
     private var n = 0L
     override fun read(): Int {
@@ -34,41 +33,65 @@ class CountIn(inp: InputStream, private val onRead: (Long) -> Unit) : FilterInpu
     }
 }
 
-// Rounded progress bar; the fill animates to the new value.
-class ProgressPill(c: Context, var fill: Int, private val track: Int) : View(c) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    private var shown = 0f
-    private var anim: ValueAnimator? = null
-
-    fun set(pct: Int) {
-        val to = pct.coerceIn(0, 100) / 100f
-        anim?.cancel()
-        anim = ValueAnimator.ofFloat(shown, to).apply {
-            duration = 450
-            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
-            start()
+class MatrixView(c: Context) : View(c) {
+    private val dd = resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        textSize = 13 * dd
+    }
+    private val glyphs = "01<>{}[]/=+*#:;ABCDEFXZ$%&".toCharArray()
+    private val rnd = java.util.Random()
+    private val stepX = 14 * dd
+    private val gap = 14 * dd
+    private val trail = 14
+    private var cols = 0
+    private var heads = FloatArray(0)
+    private var speeds = FloatArray(0)
+    private val loop = object : Runnable {
+        override fun run() {
+            invalidate()
+            postDelayed(this, 45L)
         }
+    }
+
+    init { alpha = 0.28f }
+
+    fun stop() { removeCallbacks(loop) }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        removeCallbacks(loop)
+        post(loop)
+    }
+
+    override fun onDetachedFromWindow() {
+        stop()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        cols = (w / stepX).toInt() + 1
+        heads = FloatArray(cols) { -rnd.nextFloat() * h }
+        speeds = FloatArray(cols) { (1.2f + rnd.nextFloat() * 3f) * dd }
     }
 
     override fun onDraw(cv: Canvas) {
         val h = height.toFloat()
-        val r = h / 2f
-        p.color = track
-        cv.drawRoundRect(0f, 0f, width.toFloat(), h, r, r, p)
-        if (shown > 0f) {
-            p.color = fill
-            cv.drawRoundRect(0f, 0f, maxOf(h, width * shown), h, r, r, p)
+        for (i in 0 until cols) {
+            heads[i] += speeds[i]
+            if (heads[i] - trail * gap > h) heads[i] = -rnd.nextFloat() * h * 0.6f
+            val x = i * stepX
+            for (k in 0 until trail) {
+                val y = heads[i] - k * gap
+                if (y < 0f || y > h) continue
+                p.color = if (k == 0) 0xFFCCFFDD.toInt() else 0xFF33FF66.toInt()
+                p.alpha = ((1f - k.toFloat() / trail) * 255).toInt()
+                cv.drawText(glyphs[rnd.nextInt(glyphs.size)].toString(), x, y, p)
+            }
         }
-    }
-
-    override fun onDetachedFromWindow() {
-        anim?.cancel()
-        super.onDetachedFromWindow()
     }
 }
 
-// A row that slides left to reveal action buttons behind it.
-// fg = the card, bgv = the actions layer, reveal = how far the card can move.
 class SwipeRow(c: Context, private val fg: View, bgv: View, private val reveal: Float) : FrameLayout(c) {
     private val slop = ViewConfiguration.get(c).scaledTouchSlop
     private var sx = 0f
@@ -92,7 +115,6 @@ class SwipeRow(c: Context, private val fg: View, bgv: View, private val reveal: 
                 val dx = e.x - sx
                 val dy = e.y - sy
                 if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
-                    // opening needs a leftward drag; closing needs a rightward drag on an open row
                     if (dx < 0f || open) {
                         dragging = true
                         parent?.requestDisallowInterceptTouchEvent(true)
@@ -127,19 +149,17 @@ class SwipeRow(c: Context, private val fg: View, bgv: View, private val reveal: 
     fun close() = settle(false)
 }
 
-// Small arc spinner used by the pull-to-refresh header.
 class SpinnerView(c: Context) : View(c) {
     private val dd = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 3 * dd
         strokeCap = Paint.Cap.ROUND
-        color = Color.parseColor("#6C5CE7")
+        color = Color.parseColor("#6366F1")
     }
     private var angle = 0f
     private var spinner: ValueAnimator? = null
 
-    // used while the user pulls (ignored while the spinner is running)
     fun setAngle(a: Float) {
         if (spinner == null) { angle = a; invalidate() }
     }
@@ -170,7 +190,6 @@ class SpinnerView(c: Context) : View(c) {
     }
 }
 
-// ScrollView with a pull-down gesture at the top. Shows a spinner while refreshing.
 class PullLayout(c: Context) : FrameLayout(c) {
     val sv = ScrollView(c)
     private val spin = SpinnerView(c)
@@ -203,7 +222,6 @@ class PullLayout(c: Context) : FrameLayout(c) {
                 pulling = false
             }
             MotionEvent.ACTION_MOVE -> {
-                // only a mostly-vertical drag down counts as a pull (horizontal bar scrolling does not)
                 if (!refreshing && sv.scrollY == 0 && e.y - sy > slop && abs(e.y - sy) > abs(e.x - sx)) {
                     pulling = true
                     return true

@@ -1,145 +1,200 @@
 package com.gitactionbuild
 
-import android.animation.*
-import androidx.activity.ComponentActivity
-import androidx.activity.OnBackPressedCallback
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import android.app.*
-import android.content.*
-import android.graphics.*
-import android.graphics.drawable.GradientDrawable
-import android.net.Uri
-import android.os.*
-import android.provider.OpenableColumns
-import android.provider.Settings
-import android.text.*
-import android.text.style.ForegroundColorSpan
-import android.util.Base64
-import android.util.Log
-import android.util.TypedValue
-import io.github.rosemoe.sora.widget.CodeEditor
-import io.github.rosemoe.sora.event.ContentChangeEvent
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKeys
-import io.github.rosemoe.sora.lang.EmptyLanguage
-import io.github.rosemoe.sora.lang.Language
-import io.github.rosemoe.sora.util.regex.RegexBackrefGrammar
-import io.github.rosemoe.sora.widget.EditorSearcher
-import io.github.rosemoe.sora.widget.component.EditorAutoCompletion
-import io.github.rosemoe.sora.widget.component.Magnifier
-import io.github.rosemoe.sora.widget.subscribeAlways
-import io.github.rosemoe.sora.widget.schemes.EditorColorScheme
-import kotlin.math.abs
-import android.view.*
-import android.view.animation.AccelerateDecelerateInterpolator
-import android.view.animation.DecelerateInterpolator
-import android.view.animation.OvershootInterpolator
-import android.widget.*
-import org.json.*
-import java.io.*
-import java.net.*
-import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.ZipInputStream
-import androidx.core.content.FileProvider
-import io.github.rosemoe.sora.event.SelectionChangeEvent
+import android.graphics.Typeface
+import android.text.Editable
+import android.text.TextUtils
+import android.text.TextWatcher
+import android.view.Gravity
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
-// Repository list: search, filters, clone and open.
-
-private var repoQuery = ""
-private var repoFilter = 0 // 0 all, 1 private, 2 public, 3 cloned
+private var repoFilterQuery = ""
+private var repoFilterTab = 0
+private var cachedRepos: JSONArray? = null
 
 fun MainActivity.repos() {
-    val l = page("Repositories", null, 0, pull = true, tab = 0)
+    val topActions = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+    topActions.addView(smallBtn("APKs", false) { showArtifactsVault() })
+    topActions.addView(smallBtn("+ Repo", true) { createNewRepoDialog() })
+    topActions.addView(smallBtn(getString(R.string.s_token_459a6f), false) { tokenScreen() })
+
+    val l = page(getString(R.string.s_repositories_de1f88), topActions, 0, pull = true, sub = "GitHub CI/CD Studio")
     val pl = lastPull
-    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-
-    val search = field("Search repositories", repoQuery)
-    search.addTextChangedListener(object : TextWatcher {
-        override fun afterTextChanged(s: Editable?) { repoQuery = s?.toString()?.trim() ?: ""; renderRepos(holder) }
-        override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-    })
-    l.addView(search, lp(-1, -2).apply { bottomMargin = dp(10) })
-    l.addView(segment(listOf("All", "Private", "Public", "Cloned"), repoFilter) { repoFilter = it; renderRepos(holder) },
-        lp(-1, -2).apply { bottomMargin = dp(12) })
-    l.addView(holder)
-
-    pl?.onRefresh = { loadRepos(holder, pl) }
-    if (repoCache != null) renderRepos(holder)   // cached list shows instantly, the refresh follows
-    loadRepos(holder, pl)
+    pl?.onRefresh = { loadRepos(l, pl, false) }
+    loadRepos(l, pl, true)
 }
 
-fun MainActivity.loadRepos(holder: LinearLayout, pl: PullLayout?) {
-    if (repoCache == null) holder.addView(tv("Loading repositories...", 14, false, R.color.muted))
+fun MainActivity.loadRepos(l: LinearLayout, pl: PullLayout?, first: Boolean) {
+    if (first && cachedRepos == null) {
+        l.addView(tv(getString(R.string.s_loading_repositories_217447), 14, false, R.color.muted))
+    } else if (cachedRepos != null) {
+        renderRepoWorkspace(l, cachedRepos!!)
+    }
+
     bg {
         try {
-            val a = JSONArray(api("GET", "/user/repos?per_page=100&sort=updated"))
-            if (userLogin.isEmpty()) {
-                try { userLogin = JSONObject(api("GET", "/user")).getString("login") } catch (e: Exception) { }
+            if (ghUserLogin.isEmpty()) {
+                try {
+                    val u = JSONObject(api("GET", "/user"))
+                    ghUserLogin = u.optString("login", "")
+                    ghUserName = u.optString("name", "").let { if (it == "null" || it.isEmpty()) ghUserLogin else it }
+                } catch (_: Exception) { }
             }
-            ui { repoCache = a; renderRepos(holder); pl?.finishRefresh() }
+            val a = JSONArray(api("GET", "/user/repos?per_page=100&sort=updated"))
+            cachedRepos = a
+            ui {
+                renderRepoWorkspace(l, a)
+                pl?.finishRefresh()
+            }
         } catch (e: Exception) {
             ui {
                 pl?.finishRefresh()
-                if (repoCache == null) holder.removeAllViews()
-                alert("Error Occurred", e.message ?: "Unknown error")
+                if (first && cachedRepos == null) l.removeAllViews()
+                alert(getString(R.string.s_error_occurred_e31971), e.message ?: "Unknown error")
             }
         }
     }
 }
 
-fun MainActivity.renderRepos(holder: LinearLayout) {
-    holder.removeAllViews()
-    val a = repoCache ?: return
+fun MainActivity.renderRepoWorkspace(l: LinearLayout, a: JSONArray) {
+    l.removeAllViews()
+
+    var clonedCount = 0
+    for (i in 0 until a.length()) {
+        val name = a.getJSONObject(i).getString("name")
+        if (File(base, name).exists()) clonedCount++
+    }
+    val apkDir = File(base, "artifacts")
+    val apkCount = apkDir.listFiles()?.count { it.extension.equals("apk", true) } ?: 0
+
+    // Hero Workspace Summary Card
+    val hero = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = gradBox(col(R.color.p1), col(R.color.p2), 16)
+        setPadding(dp(18), dp(16), dp(18), dp(16))
+        elevation = dp(3).toFloat()
+    }
+    val userLabel = if (ghUserLogin.isNotEmpty()) "@$ghUserLogin" else "Connected Account"
+    hero.addView(tv(userLabel, 12, true, R.color.white).apply { alpha = 0.85f })
+    hero.addView(tv(if (ghUserName.isNotEmpty()) ghUserName else "GitHub Developer", 19, true, R.color.white).apply {
+        setPadding(0, dp(2), 0, dp(12))
+    })
+
+    val statsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    fun statBadge(num: String, label: String): LinearLayout {
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = box(0x26FFFFFF, 0, 10)
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            addView(tv(num, 16, true, R.color.white))
+            addView(tv(label, 11, false, R.color.white).apply { alpha = 0.85f })
+        }
+    }
+    statsRow.addView(statBadge(a.length().toString(), "Repositories"), lp(0, -2, 1f).apply { rightMargin = dp(8) })
+    statsRow.addView(statBadge(clonedCount.toString(), "Cloned Local"), lp(0, -2, 1f).apply { rightMargin = dp(8) })
+    statsRow.addView(statBadge(apkCount.toString(), "Built APKs"), lp(0, -2, 1f).apply {
+        setOnClickListener { showArtifactsVault() }
+    })
+    hero.addView(statsRow)
+    l.addView(hero, lp(-1, -2).apply { bottomMargin = dp(14) })
+
+    // Live Search Bar
+    val searchInput = EditText(this).apply {
+        hint = "Filter ${a.length()} repositories..."
+        setText(repoFilterQuery)
+        setSingleLine()
+        textSize = 14f
+        setTextColor(col(R.color.fg))
+        setHintTextColor(col(R.color.muted))
+        background = box(col(R.color.card), col(R.color.stroke), 12)
+        setPadding(dp(14), dp(11), dp(14), dp(11))
+    }
+    l.addView(searchInput, lp(-1, -2).apply { bottomMargin = dp(10) })
+
+    // Filter Chips Row
+    val chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+    val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    fun rebuildChipsAndList() {
+        chipsRow.removeAllViews()
+        chipsRow.addView(chipBtn("All (${a.length()})", repoFilterTab == 0) { repoFilterTab = 0; rebuildChipsAndList() })
+        chipsRow.addView(chipBtn("Cloned ($clonedCount)", repoFilterTab == 1) { repoFilterTab = 1; rebuildChipsAndList() })
+        chipsRow.addView(chipBtn("Private", repoFilterTab == 2) { repoFilterTab = 2; rebuildChipsAndList() })
+        populateRepoCards(listContainer, a)
+    }
+
+    searchInput.addTextChangedListener(object : TextWatcher {
+        override fun afterTextChanged(s: Editable?) {
+            repoFilterQuery = s?.toString()?.trim() ?: ""
+            populateRepoCards(listContainer, a)
+        }
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+    })
+
+    l.addView(chipsRow, lp(-1, -2).apply { bottomMargin = dp(12) })
+    l.addView(listContainer, lp(-1, -2))
+    rebuildChipsAndList()
+}
+
+private fun MainActivity.populateRepoCards(listContainer: LinearLayout, a: JSONArray) {
+    listContainer.removeAllViews()
     var shown = 0
     for (i in 0 until a.length()) {
         val j = a.getJSONObject(i)
         val name = j.getString("name")
+        val fullName = j.getString("full_name")
+        val isPriv = j.getBoolean("private")
+        val branch = j.getString("default_branch")
+        val lang = j.optString("language").let { if (it == "null" || it.isEmpty()) "" else it }
+        val updated = formatTimeAgo(j.optString("updated_at", ""))
         val dir = File(base, name)
-        val priv = j.getBoolean("private")
-        val desc = j.str("description")
-        if (repoQuery.isNotEmpty() && !name.contains(repoQuery, true) && !desc.contains(repoQuery, true)) continue
-        if (repoFilter == 1 && !priv) continue
-        if (repoFilter == 2 && priv) continue
-        if (repoFilter == 3 && !dir.exists()) continue
+        val isCloned = dir.exists()
+
+        if (repoFilterTab == 1 && !isCloned) continue
+        if (repoFilterTab == 2 && !isPriv) continue
+        if (repoFilterQuery.isNotEmpty() && !name.contains(repoFilterQuery, ignoreCase = true) && !lang.contains(repoFilterQuery, ignoreCase = true)) continue
+
         shown++
-
         val c = card()
-        c.addView(tvc(name.take(1).uppercase(), 18, true, -1).apply {
-            gravity = Gravity.CENTER; background = box(avatarColor(name), 0, 14)
-        }, lp(dp(44), dp(44)).apply { rightMargin = dp(14) })
-
         val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        head.addView(tv(name, 16, true).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END }, lp(-2, -2))
-        head.addView(chip(if (priv) "Private" else "Public", col(if (priv) R.color.warn else R.color.muted)),
-            lp(-2, -2).apply { leftMargin = dp(8) })
-        info.addView(head)
-        if (desc.isNotEmpty()) info.addView(tv(desc, 12, false, R.color.muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
-            lp(-1, -2).apply { topMargin = dp(2) })
 
-        val meta = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val lang = j.str("language")
-        if (lang.isNotEmpty()) { meta.addView(dot(langColor(lang))); meta.addView(tv("$lang   ", 12, false, R.color.muted)) }
-        val bits = ArrayList<String>()
-        val stars = j.optInt("stargazers_count")
-        if (stars > 0) bits.add("\u2605 $stars")
-        bits.add(j.str("default_branch"))
-        val upd = ago(j.str("pushed_at"))
-        if (upd.isNotEmpty()) bits.add(upd)
-        meta.addView(tv(bits.joinToString("  \u00B7  "), 12, false, R.color.muted))
-        info.addView(meta, lp(-2, -2).apply { topMargin = dp(6) })
+        val titleRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        titleRow.addView(tv(name, 16, true).apply {
+            setSingleLine(); ellipsize = TextUtils.TruncateAt.END
+        }, lp(0, -2, 1f).apply { rightMargin = dp(6) })
+        info.addView(titleRow)
+
+        val metaRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, 0)
+        }
+        metaRow.addView(
+            pill(if (isPriv) "Private" else "Public", if (isPriv) R.color.warn else R.color.ok, if (isPriv) R.color.warn_soft else R.color.ok_soft),
+            lp(-2, -2).apply { rightMargin = dp(6) }
+        )
+        metaRow.addView(
+            pill(branch, R.color.p1, R.color.p_soft),
+            lp(-2, -2).apply { rightMargin = dp(6) }
+        )
+        val extraInfo = listOfNotNull(lang.ifEmpty { null }, updated.ifEmpty { null }).joinToString(" | ")
+        if (extraInfo.isNotEmpty()) {
+            metaRow.addView(tv(extraInfo, 11, false, R.color.muted).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
+        }
+        info.addView(metaRow)
         c.addView(info, lp(0, -2, 1f))
 
         var b: Button? = null
-        val doClone = {
-            val bt = b
-            bt?.text = pbar(0); bt?.isEnabled = false; bt?.typeface = Typeface.MONOSPACE
+        fun startClone(targetDir: File) {
+            b?.text = pbar(0); b?.isEnabled = false; b?.typeface = Typeface.MONOSPACE
             bg {
                 try {
-                    val conn = http("GET", "/repos/" + j.getString("full_name") + "/zipball")
+                    targetDir.deleteRecursively()
+                    val conn = http("GET", "/repos/$fullName/zipball")
                     val total = conn.contentLengthLong
                     var lastP = -1
                     val src = CountIn(conn.inputStream) { got ->
@@ -148,31 +203,136 @@ fun MainActivity.renderRepos(holder: LinearLayout) {
                             if (p != lastP) { lastP = p; ui { b?.text = pbar(p) } }
                         }
                     }
-                    unzip(src, dir)
-                    File(dir, ".gab").writeText(j.getString("full_name") + "\n" + j.getString("default_branch"))
-                    saveSnap(dir, takeSnap(dir))
-                    ui { browse(dir, dir) }
-                } catch (e: Exception) { dir.deleteRecursively(); ui { repos(); toast("Clone failed") } }
-            }
-        }
-        val actBtn: Button = if (dir.exists()) ghost("Open") { browse(dir, dir) } else btn("Clone") { doClone() }
-        b = actBtn
-        c.setOnClickListener { if (dir.exists()) browse(dir, dir) else toast("Tap Clone to download this repository") }
-        c.addView(actBtn)
-        c.addView(dots {
-            val names = arrayListOf("Open on GitHub", "Copy clone URL")
-            if (dir.exists()) names.add("Delete local copy")
-            menuDlg(name, names) { w ->
-                when (w) {
-                    0 -> openUrl(j.getString("html_url"))
-                    1 -> copyText("clone URL", j.getString("clone_url"))
-                    else -> dlg("Delete local copy", tv("Remove $name from this device? Unpushed changes are lost. The GitHub repository is not touched.", 14, false, R.color.muted), "Delete") {
-                        dir.deleteRecursively(); renderRepos(holder)
-                    }
+                    unzip(src, targetDir)
+                    File(targetDir, ".gab").writeText("$fullName\n$branch")
+                    ui { browse(targetDir, targetDir) }
+                } catch (e: Exception) {
+                    targetDir.deleteRecursively()
+                    ui { repos(); toast(getString(R.string.s_clone_failed_e76ad0)) }
                 }
             }
-        })
-        add(holder, c)
+        }
+
+        b = if (isCloned) {
+            btn(getString(R.string.s_open_c3bf44), true) { browse(dir, dir) }
+        } else {
+            btn(getString(R.string.s_clone_ff2459), false) { startClone(dir) }
+        }
+        c.addView(b)
+
+        if (isCloned) {
+            c.addView(dots {
+                menuDlg(name, listOf("Open Workspace", "Pull / Re-sync from GitHub", "View Workflow Runs", "Delete Local Clone")) { w ->
+                    when (w) {
+                        0 -> browse(dir, dir)
+                        1 -> dlg("Pull Latest", tv("Overwrite local files in $name with latest GitHub snapshot?", 14, false, R.color.muted), "Pull") {
+                            startClone(dir)
+                        }
+                        2 -> showWorkflowRuns(dir, fullName)
+                        3 -> dlg("Delete Local Clone", tv("Remove local folder $name? Your GitHub repository remains untouched.", 14, false, R.color.muted), "Delete") {
+                            dir.deleteRecursively()
+                            repos()
+                            toast("Removed local copy")
+                        }
+                    }
+                }
+            })
+        }
+
+        c.setOnClickListener {
+            if (dir.exists()) browse(dir, dir)
+            else b?.performClick()
+        }
+        add(listContainer, c)
     }
-    if (shown == 0) empty(holder, "\u2205", "No repositories", "Nothing matches this search or filter.")
+
+    if (shown == 0) {
+        listContainer.addView(tv("No matching repositories found.", 14, false, R.color.muted).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(24), 0, dp(24))
+        })
+    }
+}
+
+fun MainActivity.createNewRepoDialog() {
+    val wrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val nameEd = EditText(this).apply {
+        hint = "Repository name (e.g. my-android-app)"
+        setSingleLine(); textSize = 14f; setTextColor(col(R.color.fg)); setHintTextColor(col(R.color.muted))
+        background = box(col(R.color.bg), col(R.color.stroke), 10); setPadding(dp(12), dp(11), dp(12), dp(11))
+    }
+    val descEd = EditText(this).apply {
+        hint = "Description (optional)"
+        setSingleLine(); textSize = 14f; setTextColor(col(R.color.fg)); setHintTextColor(col(R.color.muted))
+        background = box(col(R.color.bg), col(R.color.stroke), 10); setPadding(dp(12), dp(11), dp(12), dp(11))
+    }
+    val privCheck = android.widget.CheckBox(this).apply {
+        text = "Private repository"
+        isChecked = true
+        setTextColor(col(R.color.fg))
+        textSize = 14f
+    }
+    wrap.addView(nameEd, lp(-1, -2).apply { bottomMargin = dp(10) })
+    wrap.addView(descEd, lp(-1, -2).apply { bottomMargin = dp(10) })
+    wrap.addView(privCheck, lp(-1, -2))
+
+    dlg("Create GitHub Repository", wrap, "Create") {
+        val rName = nameEd.text.toString().trim()
+        if (rName.isEmpty()) { toast("Repository name required"); return@dlg }
+        toast("Creating $rName...")
+        bg {
+            val payload = JSONObject()
+                .put("name", rName)
+                .put("description", descEd.text.toString().trim())
+                .put("private", privCheck.isChecked)
+                .put("auto_init", true)
+            val created = JSONObject(api("POST", "/user/repos", payload.toString()))
+            val full = created.getString("full_name")
+            val br = created.getString("default_branch")
+            val dir = File(base, rName)
+            dir.mkdirs()
+            File(dir, "README.md").writeText("# $rName\n\n${descEd.text.toString().trim()}\n")
+            File(dir, ".gab").writeText("$full\n$br")
+            ui {
+                toast("Created & initialized $rName")
+                browse(dir, dir)
+            }
+        }
+    }
+}
+
+fun MainActivity.showArtifactsVault() {
+    val l = page("Built APKs Vault", btn(getString(R.string.s_repos_e77ec8), false) { repos() }, 1, sub = "/GitActonBuild/artifacts")
+    onBack = { repos() }
+    val apkDir = File(base, "artifacts").apply { mkdirs() }
+    val apks = apkDir.listFiles()?.filter { it.isFile }?.sortedByDescending { it.lastModified() } ?: emptyList()
+
+    if (apks.isEmpty()) {
+        l.addView(tv("No compiled APKs downloaded yet. Trigger a successful GitHub Actions release build to auto-download APKs here.", 14, false, R.color.muted).apply {
+            setPadding(0, dp(24), 0, 0)
+        })
+        return
+    }
+
+    for (apk in apks) {
+        val c = card()
+        c.addView(tv("APK", 11, true, R.color.white).apply {
+            gravity = Gravity.CENTER
+            background = gradBox(col(R.color.ok), col(R.color.p2), 10)
+        }, lp(dp(44), dp(38)).apply { rightMargin = dp(12) })
+
+        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        info.addView(tv(apk.name, 14, true).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.MIDDLE })
+        val mb = String.format(java.util.Locale.US, "%.2f MB", apk.length() / (1024.0 * 1024.0))
+        info.addView(tv("$mb  |  Saved locally", 12, false, R.color.muted))
+        c.addView(info, lp(0, -2, 1f))
+
+        c.addView(smallBtn("Delete", false) {
+            dlg("Delete APK", tv("Delete ${apk.name}?", 14, false, R.color.muted), "Delete") {
+                apk.delete()
+                showArtifactsVault()
+            }
+        })
+        add(l, c)
+    }
 }

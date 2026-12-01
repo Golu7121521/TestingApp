@@ -42,32 +42,53 @@ import java.io.*
 import java.net.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.ZipInputStream
-import androidx.core.content.FileProvider
-import io.github.rosemoe.sora.event.SelectionChangeEvent
 
-// Push flows (step list), build run screen, builds tab, APK download and install.
+// Terminal screen: push steps, build watch and the build log.
 
-// log box is always dark, in both themes
-private val LOG_BG = Color.parseColor("#0D1117")
-private val LOG_TXT = Color.parseColor("#C9D1D9")
-private val LOG_ERR = Color.parseColor("#FF7B72")
-private val LOG_WARN = Color.parseColor("#E3B341")
-private val LOG_GRP = Color.parseColor("#79C0FF")
-private val LOG_CMD = Color.parseColor("#D2A8FF")
-private val LOG_OK = Color.parseColor("#56D364")
+// ---------- terminal screen helpers ----------
+fun MainActivity.scrollEnd(l: LinearLayout) { (l.parent as? ScrollView)?.post { (l.parent as ScrollView).fullScroll(View.FOCUS_DOWN) } }
+
+// build one colored line out of (text, color) pieces
+fun MainActivity.mspan(vararg p: Pair<String, Int>): SpannableStringBuilder {
+    val sb = SpannableStringBuilder()
+    for ((t, c) in p) { val s = sb.length; sb.append(t); sb.setSpan(ForegroundColorSpan(c), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+    return sb
+}
+
+// typewriter effect: characters appear one by one with a block cursor at the end
+fun MainActivity.typeIn(t: TextView, full: CharSequence, step: Int = 2) {
+    if (!typedSeen.add(full.toString())) { t.text = full; return }
+    val my = live
+    var n = 0
+    val r = object : Runnable {
+        override fun run() {
+            if (t.tag != null) return
+            if (my != live) { t.text = full; return }
+            n = minOf(n + step, full.length)
+            if (n < full.length) {
+                t.text = SpannableStringBuilder(full.subSequence(0, n)).append("\u2588")
+                h.postDelayed(this, 22)
+            } else t.text = full
+        }
+    }
+    h.post(r)
+}
+
+fun MainActivity.tmono(cs: CharSequence, size: Float = 13f) = mono("", size, TG).apply { setTextIsSelectable(true) }.also { typeIn(it, cs) }
 
 // colorize raw CI log lines by meaning
-fun colorLog(t: String): CharSequence {
+fun MainActivity.colorLog(t: String): CharSequence {
     val sb = SpannableStringBuilder()
     for (ln in t.lines()) {
         val c = when {
-            ln.startsWith("e: ") || ln.contains("##[error]") || ln.contains("FAILED") || ln.contains("FAILURE") || ln.contains("Exception") -> LOG_ERR
-            ln.startsWith("w: ") || ln.contains("##[warning]") || ln.contains("warning", true) -> LOG_WARN
-            ln.contains("##[group]") || ln.contains("##[endgroup]") -> LOG_GRP
-            ln.startsWith("> Task") -> LOG_GRP
-            ln.contains("[command]") -> LOG_CMD
-            ln.contains("BUILD SUCCESSFUL") || ln.contains("successfully", true) -> LOG_OK
-            else -> LOG_TXT
+            ln.startsWith("e: ") || ln.contains("##[error]") || ln.contains("FAILED") || ln.contains("FAILURE") || ln.contains("Exception") -> TRL
+            ln.startsWith("w: ") || ln.contains("##[warning]") || ln.contains("warning", true) -> TA
+            ln.contains("##[group]") || ln.contains("##[endgroup]") -> TC
+            ln.startsWith("> Task") -> TBL
+            ln.contains("[command]") -> TM
+            ln.contains("BUILD SUCCESSFUL") || ln.contains("successfully", true) -> TG
+            ln.startsWith("Run ") || ln.startsWith("with:") -> TW
+            else -> TGL
         }
         val s = sb.length; sb.append(ln).append('\n')
         sb.setSpan(ForegroundColorSpan(c), s, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -75,534 +96,413 @@ fun colorLog(t: String): CharSequence {
     return sb
 }
 
-fun MainActivity.logBox(text: String) = mono("", 10.5f, LOG_TXT).apply {
-    setTextIsSelectable(true)
-    this.text = colorLog(text)
-    background = box(LOG_BG, 0, 10)
-    setPadding(dp(10), dp(8), dp(10), dp(8)); setHorizontallyScrolling(true)
+fun MainActivity.tbtn(t: String, c: Int, f: () -> Unit) = mono(t, 12f, c).apply {
+    background = box(Color.parseColor("#0A140C"), c, 6)
+    setPadding(dp(12), dp(10), dp(12), dp(10))
+    press(this, 0.96f)
+    setOnClickListener { f() }
 }
 
-// ---------- push step list ----------
-fun MainActivity.stepsPage(title: String, sub: String, repo: File): LinearLayout {
-    val back = { live++; browse(repo, repo) }
-    val l = page(title, null, 99, sub = sub, back = back)
-    onBack = back
+fun MainActivity.hideProc() = ui { procView?.visibility = View.GONE }
+
+// full-screen hacker terminal: typed lines, spinning [ - ] tags, "Progress" footer
+// matrix = true puts falling green characters behind the screen
+fun MainActivity.term(cmd: String, my: Int, matrix: Boolean = false, close: () -> Unit): LinearLayout {
+    onBack = close
+    root.removeAllViews(); root.gravity = Gravity.TOP
+    root.setBackgroundColor(TB); bars(true); spinViews.clear(); typedSeen.clear()
+    matrixView = null; bootBox = null; prog = 0
+
+    val colv = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    val top = LinearLayout(this).apply { gravity = Gravity.END; setPadding(dp(16), dp(4), dp(16), dp(8)) }
+    top.addView(mono("[x]", 15f, TR).apply { setPadding(dp(12), dp(4), dp(4), dp(4)); setOnClickListener { close() } })
+    colv.addView(top)
+    val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    colv.addView(ScrollView(this).apply { addView(l) }, lp(-1, 0, 1f))
+    val pv = mono("", 13f, TA).apply { setPadding(dp(16), dp(10), dp(16), dp(6)) }
+    procView = pv
+    colv.addView(pv)
+
+    val frame = FrameLayout(this)
+    if (matrix) {
+        val mv = MatrixView(this)
+        matrixView = mv
+        frame.addView(mv, FrameLayout.LayoutParams(-1, -1))
+    }
+    frame.addView(colv, FrameLayout.LayoutParams(-1, -1))
+    root.addView(frame, lp(-1, 0, 1f))
+    anim(99)
+
+    val fr = "|/-\\"
+    var tick = 0
+    val spin = object : Runnable {
+        override fun run() {
+            if (my != live) return
+            tick++
+            val f = fr[(tick / 2) % 4]
+            for (s in spinViews) s.text = "[ $f ]"
+            h.postDelayed(this, 90)
+        }
+    }
+    pv.text = footerText()
+    h.post(spin)
     return l
 }
 
-// add a running step (safe to call from a background thread)
-fun MainActivity.sstep(l: LinearLayout, text: String): LinearLayout {
+// footer: "Progress" label and the bar, no animation
+fun MainActivity.footerText(): CharSequence = mspan("Progress   " to TA, bar10(prog) to TG)
+
+// the boot sequence: fake connection lines, one every 330ms
+fun MainActivity.bootSeq(my: Int, box: LinearLayout, lines: List<String>, i: Int, then: () -> Unit) {
+    if (my != live) return
+    if (i >= lines.size) { then(); return }
+    box.addView(tline("[ OK ]", TG, lines[i], TT))
+    (box.parent as? LinearLayout)?.let { scrollEnd(it) }
+    h.postDelayed({ bootSeq(my, box, lines, i + 1, then) }, 330L)
+}
+
+fun MainActivity.tline(tag: String, tc: Int, text: CharSequence, xc: Int, spin: Boolean = false): LinearLayout {
+    val r = LinearLayout(this).apply { setPadding(0, dp(3), 0, dp(3)) }
+    val t = mono(tag, 13f, tc).apply { setPadding(0, 0, dp(8), 0) }
+    if (spin) spinViews.add(t)
+    val x = mono("", 13f, xc).apply { setTextIsSelectable(true) }
+    r.addView(t); r.addView(x, lp(0, -2, 1f))
+    typeIn(x, text)
+    return r
+}
+
+// add a spinning step line (safe to call from a background thread)
+fun MainActivity.tstep(l: LinearLayout, text: CharSequence): LinearLayout {
     var row: LinearLayout? = null
     val latch = java.util.concurrent.CountDownLatch(1)
-    ui {
-        val g = tvc("\u25CF", 16, true, col(R.color.warn)).apply { gravity = Gravity.CENTER }
-        g.tag = pulse(g, 900L, 0.25f)
-        val r = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(4), dp(8)) }
-        r.addView(g, lp(dp(26), -2))
-        r.addView(tv(text, 14, false, R.color.fg).apply { setTextIsSelectable(true) }, lp(0, -2, 1f))
-        l.addView(r)
-        row = r
-        latch.countDown()
-    }
+    ui { val rw = tline("[ - ]", TA, text, TW, true); row = rw; l.addView(rw); scrollEnd(l); latch.countDown() }
     latch.await()
     return row!!
 }
-
-fun MainActivity.sset(row: LinearLayout, text: String) = ui { (row.getChildAt(1) as TextView).text = text }
-
-fun MainActivity.sdone(row: LinearLayout, ok: Boolean, text: String? = null) = ui {
-    val g = row.getChildAt(0) as TextView
-    (g.tag as? ObjectAnimator)?.cancel()
-    g.alpha = 1f
-    g.text = if (ok) "\u2713" else "\u2715"
-    g.setTextColor(col(if (ok) R.color.ok else R.color.bad))
-    g.scaleX = 0f; g.scaleY = 0f
-    g.animate().scaleX(1f).scaleY(1f).setDuration(350).setInterpolator(OvershootInterpolator(2.4f)).start()
-    if (text != null) (row.getChildAt(1) as TextView).text = text
+fun MainActivity.tset(row: LinearLayout, text: CharSequence) = ui { val x = row.getChildAt(1) as TextView; x.tag = "stop"; x.text = text }
+fun MainActivity.tdone(row: LinearLayout, ok: Boolean, text: CharSequence? = null) = ui {
+    val t = row.getChildAt(0) as TextView; spinViews.remove(t)
+    t.text = if (ok) "[ OK ]" else "[FAIL]"; t.setTextColor(if (ok) TG else TR)
+    val x = row.getChildAt(1) as TextView
+    x.tag = "stop"
+    if (text != null) x.text = text
+    x.setTextColor(if (ok) TT else TR)
 }
-
-fun MainActivity.sfail(l: LinearLayout, repo: File, msg: String) = ui {
-    l.addView(mono(msg, 11f, LOG_ERR).apply {
-        setTextIsSelectable(true); background = box(LOG_BG, 0, 12); setPadding(dp(12), dp(10), dp(12), dp(10))
-    }, lp(-1, -2).apply { topMargin = dp(8); bottomMargin = dp(10) })
+fun MainActivity.tfail(l: LinearLayout, repo: File, msg: String) = ui {
+    spinViews.clear()
+    val fl = tline("[FAIL]", TR, "push aborted", TRL)
+    l.addView(fl)
+    glitch(fl.getChildAt(0) as TextView)
+    l.addView(tmono(mspan("$ " to TR, "exit " to TW, "1" to TR, "  // push failed" to TD)).apply { setPadding(0, dp(10), 0, dp(4)) })
+    l.addView(mono("", 11f, TRL).apply {
+        setTextIsSelectable(true)
+        text = colorLog(msg)
+        background = box(TLOG, TD, 6); setPadding(dp(10), dp(8), dp(10), dp(8)); setHorizontallyScrolling(true)
+    }, lp(-1, -2).apply { bottomMargin = dp(8) })
     val row = LinearLayout(this)
-    row.addView(ghost("Copy error", col(R.color.bad)) { copyText("error", msg) })
-    row.addView(ghost("Back") { live++; browse(repo, repo) })
-    l.addView(row)
-    val p = l.parent as? View
-    shake(p ?: l)
+    val copyBtn = tbtn("[ copy error ]", TR) { copyText("error", msg) }
+    row.addView(copyBtn, lp(-2, -2).apply { rightMargin = dp(8) })
+    row.addView(tbtn("[ back ]", TG) { live++; browse(repo, repo) })
+    l.addView(row, lp(-2, -2).apply { bottomMargin = dp(8) })
+    pulse(copyBtn, 1100L, 0.4f)
+    hideProc()
+    scrollEnd(l)
+    shake((l.parent as? View) ?: l)
     buzz(180)
 }
 
-private fun b64(f: File): String = Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)
-
-// one file through the contents API
-fun MainActivity.pushOne(repo: File, f: File, msg: String) {
+fun MainActivity.pushOne(repo: File, f: File, commitMsg: String? = null) {
     val my = ++live
+    val l = term("git push origin main", my, matrix = true) { live++; browse(repo, repo) }
     val rel = f.relativeTo(repo).path
-    val l = stepsPage("Pushing", rel, repo)
+
     bg {
-        var cur: LinearLayout? = null
+        val r1 = tstep(l, "resolving repository...")
         try {
-            cur = sstep(l, "Resolving repository")
-            val (full, br) = meta(repo)
-            val p = Uri.encode(rel, "/")
-            sdone(cur, true, "$full  \u2387 $br")
-            cur = sstep(l, "Checking $rel on GitHub")
-            val sha = try { JSONObject(api("GET", "/repos/$full/contents/$p?ref=" + Uri.encode(br))).getString("sha") } catch (e: Exception) { null }
-            sdone(cur, true, if (sha != null) "Exists remotely, will update" else "New file, will create")
-            cur = sstep(l, "Uploading")
-            val j = JSONObject().put("message", msg).put("branch", br).put("content", b64(f))
+            val (full, br) = meta(repo); val p = rel.replace(" ", "%20")
+            tdone(r1, true, mspan("repo: " to TD, full to TBL, "  " to TD, "[$br]" to TM))
+            val r2 = tstep(l, mspan("checking remote file: " to TW, rel to TBL))
+            val sha = try { JSONObject(api("GET", "/repos/$full/contents/$p?ref=$br")).getString("sha") } catch (e: Exception) { null }
+            tdone(r2, true, if (sha != null) mspan("remote file exists, will update" to TA) else mspan("new file, will create" to TG))
+            val r3 = tstep(l, mspan("uploading " to TW, rel to TBL))
+            val j = JSONObject().put("message", commitMsg ?: "Update $p").put("branch", br).put("content", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP))
             if (sha != null) j.put("sha", sha)
             val c = JSONObject(api("PUT", "/repos/$full/contents/$p", j.toString())).getJSONObject("commit").getString("sha")
-            sdone(cur, true, "Commit " + c.take(7))
-            markClean(repo, f)
+            tdone(r3, true, mspan("pushed -> " to TD, c.take(7) to TM))
             if (my != live) return@bg
-            waitForRun(full, c, repo, l, my)
+            Thread.sleep(500)
+            ui { if (my == live) watch(full, c, repo, l, my) }
         } catch (e: Exception) {
-            cur?.let { sdone(it, false) }
-            if (my == live) sfail(l, repo, e.message ?: "Unknown error")
+            if (my == live) tfail(l, repo, e.message ?: "Unknown error")
         }
     }
 }
 
-// only the changed files, as one commit on top of the current HEAD (deletes included)
-fun MainActivity.pushChanges(repo: File, ch: List<Change>, msg: String) {
+fun MainActivity.pushAll(repo: File) {
     val my = ++live
-    val l = stepsPage("Pushing", ch.size.toString() + (if (ch.size == 1) " change" else " changes"), repo)
-    bg {
-        var cur: LinearLayout? = null
-        try {
-            cur = sstep(l, "Resolving repository")
-            val (full, br) = meta(repo)
-            val ref = "/repos/$full/git/refs/heads/" + Uri.encode(br, "/")
-            sdone(cur, true, "$full  \u2387 $br")
-            cur = sstep(l, "Reading remote HEAD")
-            val head = JSONObject(api("GET", "/repos/$full/git/ref/heads/" + Uri.encode(br, "/"))).getJSONObject("object").getString("sha")
-            val baseTree = JSONObject(api("GET", "/repos/$full/git/commits/$head")).getJSONObject("tree").getString("sha")
-            sdone(cur, true, "HEAD " + head.take(7))
-            val up = sstep(l, "Uploading changes (0/" + ch.size + ")")
-            cur = up
-            val tree = JSONArray()
-            for ((n, x) in ch.withIndex()) {
-                if (my != live) return@bg
-                val entry = JSONObject().put("path", x.path).put("mode", "100644").put("type", "blob")
-                if (x.kind == 'D') {
-                    entry.put("sha", JSONObject.NULL)
-                } else {
-                    val b = JSONObject(api("POST", "/repos/$full/git/blobs", JSONObject()
-                        .put("content", b64(File(repo, x.path))).put("encoding", "base64").toString())).getString("sha")
-                    entry.put("sha", b)
-                }
-                tree.put(entry)
-                sset(up, "Uploading changes (" + (n + 1) + "/" + ch.size + ")")
-            }
-            sdone(up, true, "Uploaded " + ch.size + (if (ch.size == 1) " change" else " changes"))
-            cur = sstep(l, "Creating commit")
-            val t = JSONObject(api("POST", "/repos/$full/git/trees", JSONObject().put("base_tree", baseTree).put("tree", tree).toString())).getString("sha")
-            val c = JSONObject(api("POST", "/repos/$full/git/commits", JSONObject().put("message", msg)
-                .put("tree", t).put("parents", JSONArray().put(head)).toString())).getString("sha")
-            sdone(cur, true, "Commit " + c.take(7))
-            cur = sstep(l, "Updating $br")
-            api("PATCH", ref, JSONObject().put("sha", c).toString())
-            sdone(cur, true, "Pushed")
-            saveSnap(repo, takeSnap(repo))
-            if (my != live) return@bg
-            waitForRun(full, c, repo, l, my)
-        } catch (e: Exception) {
-            cur?.let { sdone(it, false) }
-            val m = e.message ?: "Unknown error"
-            val hint = if (m.contains("422") || m.contains("fast forward", true)) "\n\nThe branch changed on GitHub. Pull is not supported yet: use Force push all if you want this device to win." else ""
-            if (my == live) sfail(l, repo, m + hint)
-        }
-    }
-}
+    val l = term("git push --force origin main", my, matrix = true) { live++; browse(repo, repo) }
 
-// replaces everything on GitHub with the local files (force)
-fun MainActivity.pushAll(repo: File, msg: String) {
-    val my = ++live
-    val l = stepsPage("Force push", "replaces everything on GitHub", repo)
     bg {
-        var cur: LinearLayout? = null
+        val r1 = tstep(l, "resolving repository...")
         try {
-            cur = sstep(l, "Resolving repository")
             val (full, br) = meta(repo)
-            sdone(cur, true, "$full  \u2387 $br")
-            cur = sstep(l, "Reading remote HEAD")
-            val head = JSONObject(api("GET", "/repos/$full/git/ref/heads/" + Uri.encode(br, "/"))).getJSONObject("object").getString("sha")
-            sdone(cur, true, "HEAD " + head.take(7))
+            tdone(r1, true, mspan("repo: " to TD, full to TBL, "  " to TD, "[$br]" to TM))
+            val r2 = tstep(l, "reading remote HEAD")
+            val head = JSONObject(api("GET", "/repos/$full/git/ref/heads/$br")).getJSONObject("object").getString("sha")
+            tdone(r2, true, mspan("HEAD " to TD, head.take(7) to TM))
             val all = files(repo)
-            val up = sstep(l, "Uploading files (0/" + all.size + ")")
-            cur = up
             val tree = JSONArray()
             for ((n, f) in all.withIndex()) {
                 if (my != live) return@bg
                 val rel = f.relativeTo(repo).path
+                val cnt = "(" + (n + 1) + "/" + all.size + ") "
+                val row = tstep(l, mspan(cnt to TA, "uploading " to TW, rel to TBL))
                 val b = JSONObject(api("POST", "/repos/$full/git/blobs", JSONObject()
-                    .put("content", b64(f)).put("encoding", "base64").toString())).getString("sha")
+                    .put("content", Base64.encodeToString(f.readBytes(), Base64.NO_WRAP)).put("encoding", "base64").toString())).getString("sha")
                 tree.put(JSONObject().put("path", rel).put("mode", "100644").put("type", "blob").put("sha", b))
-                sset(up, "Uploading files (" + (n + 1) + "/" + all.size + ")")
+                tdone(row, true, mspan(cnt to TA, rel to TBL, "  " + sz(f) to TD))
             }
-            sdone(up, true, "Uploaded " + all.size + " files")
-            cur = sstep(l, "Creating commit")
+            val r4 = tstep(l, "creating tree")
             val t = JSONObject(api("POST", "/repos/$full/git/trees", JSONObject().put("tree", tree).toString())).getString("sha")
-            val c = JSONObject(api("POST", "/repos/$full/git/commits", JSONObject().put("message", msg)
+            tdone(r4, true, mspan("tree " to TD, t.take(7) to TM))
+            val r5 = tstep(l, "creating commit")
+            val c = JSONObject(api("POST", "/repos/$full/git/commits", JSONObject().put("message", "Push all from Git Action Build")
                 .put("tree", t).put("parents", JSONArray().put(head)).toString())).getString("sha")
-            sdone(cur, true, "Commit " + c.take(7))
-            cur = sstep(l, "Updating $br")
-            api("PATCH", "/repos/$full/git/refs/heads/" + Uri.encode(br, "/"), JSONObject().put("sha", c).put("force", true).toString())
-            sdone(cur, true, "Ref updated")
-            saveSnap(repo, takeSnap(repo))
+            tdone(r5, true, mspan("commit " to TD, c.take(7) to TM))
+            val r6 = tstep(l, "updating ref heads/$br")
+            api("PATCH", "/repos/$full/git/refs/heads/$br", JSONObject().put("sha", c).put("force", true).toString())
+            tdone(r6, true, mspan("ref updated" to TG))
             if (my != live) return@bg
-            waitForRun(full, c, repo, l, my)
+            Thread.sleep(500)
+            ui { if (my == live) watch(full, c, repo, l, my) }
         } catch (e: Exception) {
-            cur?.let { sdone(it, false) }
-            if (my == live) sfail(l, repo, e.message ?: "Unknown error")
+            if (my == live) tfail(l, repo, e.message ?: "Unknown error")
         }
     }
 }
 
-// finds the workflow run that the push started, then opens its live screen
-fun MainActivity.waitForRun(full: String, sha: String, repo: File, l: LinearLayout, my: Int) {
-    val row = sstep(l, "Waiting for the workflow run to start")
-    for (i in 0 until 40) {
-        if (my != live || isDestroyed) return
-        Thread.sleep(2500)
-        val rs = try { JSONObject(api("GET", "/repos/$full/actions/runs?head_sha=$sha")).getJSONArray("workflow_runs") } catch (e: Exception) { continue }
-        if (rs.length() > 0) {
-            val id = rs.getJSONObject(0).getLong("id")
-            sdone(row, true, "Run found")
-            ui { if (my == live) runScreen(full, id, true) { browse(repo, repo) } }
-            return
-        }
-    }
-    sdone(row, false, "No workflow run started for this commit")
-    ui {
-        if (my == live) l.addView(ghost("Back to files") { live++; browse(repo, repo) }, lp(-2, -2).apply { topMargin = dp(8) })
-    }
+// ---------- Hacker terminal build monitor ----------
+fun MainActivity.copyText(label: String, text: String) {
+    (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+    toast("Copied: $label")
 }
 
-// ---------- run screen: header, progress, jobs, steps, logs, actions ----------
-fun MainActivity.runScreen(full: String, runId: Long, expectLive: Boolean = false, backTo: () -> Unit) {
-    val my = ++live
-    val back = { live++; backTo() }
-    val l = page("Build", null, 99, sub = full, back = back)
-    onBack = back
-    l.addView(tv("Loading run...", 14, false, R.color.muted))
-    val sv = l.parent as? ScrollView
+// removes everything except the boot-sequence box, which stays on screen
+fun MainActivity.clearKeep(l: LinearLayout) {
+    for (i in l.childCount - 1 downTo 0) if (l.getChildAt(i) !== bootBox) l.removeViewAt(i)
+}
 
-    var lastR: JSONObject? = null
-    var lastJ = JSONArray()
-    var art = 0                               // 0 none, 1 downloading, 2 saved, 3 failed
-    val toggled = HashMap<Long, Boolean>()    // jobs the user opened or closed by hand
-    val pill = ProgressPill(this, col(R.color.warn), col(R.color.stroke))
-    var drawFn: () -> Unit = {}
+fun MainActivity.draw(l: LinearLayout, r: JSONObject, js: JSONArray, artifactState: Int, full: String) {
+    val sv = l.parent as? ScrollView; val y = sv?.scrollY ?: 0
+    val atBottom = sv == null || (l.height - (sv.height + y)) < dp(80)
+    clearKeep(l); spinViews.clear(); curViews.clear()
 
-    fun act(path: String) {
-        bg {
-            http("POST", "/repos/$full/actions/runs/$runId/$path", "")
-            Thread.sleep(2500)
-            ui { if (my == live) runScreen(full, runId, true, backTo) }
-        }
+    l.addView(tmono(mspan("# " to TD, r.optString("name") to TC, "  run " to TD, "#" + r.optInt("run_number") to TA, "  " to TD, "[" + r.optString("head_branch") + "]" to TM), 12f).apply { setPadding(0, 0, 0, dp(6)) })
+
+    // progress = completed steps / total steps
+    var total = 0; var doneSteps = 0
+    for (k in 0 until js.length()) {
+        val sa = js.getJSONObject(k).optJSONArray("steps") ?: continue
+        total += sa.length()
+        for (q in 0 until sa.length()) if (sa.getJSONObject(q).getString("status") == "completed") doneSteps++
     }
+    val finished = r.getString("status") == "completed"
+    val pct = if (finished) 100 else minOf(99, if (total == 0) 0 else doneSteps * 100 / total)
+    prog = maxOf(prog, pct)
 
-    fun dlBlocking(r: JSONObject) {
-        art = 1
-        ui { if (my == live) drawFn() }
-        try { download(full, r); art = 2 } catch (e: Exception) { art = 3 }
-        ui { if (my == live) drawFn() }
-    }
-
-    fun draw() {
-        val r = lastR ?: return
-        val y = sv?.scrollY ?: 0
-        (pill.parent as? ViewGroup)?.removeView(pill)
-        l.removeAllViews()
-        val status = r.str("status")
-        val st = stateOf(status, r.str("conclusion"))
-        val done = status == "completed"
-        val js = lastJ
-
-        // header card
-        val hc = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = box(col(R.color.card), col(R.color.stroke), 20)
-            setPadding(dp(16), dp(14), dp(16), dp(16))
+    for (k in 0 until js.length()) {
+        val j = js.getJSONObject(k)
+        val id = j.getLong("id")
+        val jname = j.getString("name")
+        val jst = j.getString("status")
+        val jc = j.optString("conclusion").let { if (it == "null") "" else it }
+        val jcol = when {
+            jc == "failure" -> TR
+            jc == "success" -> TG
+            jst == "in_progress" -> TA
+            else -> TD
         }
-        val chips = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val sc = chip(stateLabel(st), stateColor(st))
-        if (st == "running") pulse(sc, 1000L, 0.45f)
-        chips.addView(sc)
-        chips.addView(chip("\u2387 " + r.str("head_branch"), accent), lp(-2, -2).apply { leftMargin = dp(8) })
-        chips.addView(tv("#" + r.optInt("run_number"), 12, false, R.color.muted).apply { setPadding(dp(8), 0, 0, 0) })
-        hc.addView(chips)
-        val title = r.str("display_title").ifEmpty { firstLine(r.optJSONObject("head_commit")?.str("message") ?: "") }.ifEmpty { r.str("name") }
-        hc.addView(tv(title, 17, true).apply { setPadding(0, dp(10), 0, dp(2)) })
-        hc.addView(tv(r.str("name") + "  \u00B7  " + ago(r.str("run_started_at")), 12, false, R.color.muted))
-
-        var total = 0; var doneSteps = 0
-        for (k in 0 until js.length()) {
-            val sa = js.getJSONObject(k).optJSONArray("steps") ?: continue
-            total += sa.length()
-            for (q in 0 until sa.length()) if (sa.getJSONObject(q).getString("status") == "completed") doneSteps++
+        val state = when {
+            jst == "in_progress" -> "in_progress"
+            jc == "success" -> "success"
+            jc == "failure" -> "failure"
+            jst == "completed" -> "skip"
+            else -> "queued"
         }
-        val pct = if (done) 100 else minOf(99, if (total == 0) 0 else doneSteps * 100 / total)
-        pill.fill = stateColor(st)
-        pill.set(pct)
-        hc.addView(pill, lp(-1, dp(8)).apply { topMargin = dp(14) })
-        val t0 = isoMs(r.str("run_started_at"))
-        val t1 = if (done) isoMs(r.str("updated_at")) else System.currentTimeMillis()
-        hc.addView(tv("$doneSteps/$total steps  \u00B7  " + (if (t0 > 0) fmtDur((t1 - t0) / 1000) else "-"), 12, false, R.color.muted).apply { setPadding(0, dp(8), 0, 0) })
-        l.addView(hc, lp(-1, -2))
+        val prev = jobState[id]
+        jobState[id] = state
 
-        // jobs
-        for (k in 0 until js.length()) {
-            val j = js.getJSONObject(k)
-            val id = j.getLong("id")
-            val js1 = stateOf(j.str("status"), j.str("conclusion"))
-            val steps = j.optJSONArray("steps") ?: JSONArray()
-            val expanded = toggled[id] ?: (js1 == "running" || js1 == "failure")
-            val jc = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; background = box(col(R.color.card), col(R.color.stroke), 16)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-            }
-            val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            val g = tvc(stateGlyph(js1), 16, true, stateColor(js1)).apply { gravity = Gravity.CENTER }
-            if (js1 == "running") pulse(g, 1000L, 0.25f)
-            head.addView(g, lp(dp(24), -2))
-            head.addView(tv(j.getString("name"), 15, true), lp(0, -2, 1f))
-            val a0 = isoMs(j.str("started_at"))
-            val a1 = if (j.str("completed_at").isEmpty()) System.currentTimeMillis() else isoMs(j.str("completed_at"))
-            if (a0 > 0) head.addView(tv(fmtDur((a1 - a0) / 1000), 12, false, R.color.muted))
-            head.addView(tv(if (expanded) "\u25BE" else "\u25B8", 14, false, R.color.muted).apply { setPadding(dp(10), 0, 0, 0) })
-            head.setOnClickListener { toggled[id] = !expanded; drawFn() }
-            jc.addView(head)
+        val jcolr = JCOL[k % JCOL.size]
+        val jl = mspan("$ " to TG, "job::" to TD, jname to jcolr)
+        if (jc.isNotEmpty()) { jl.append(mspan("  => " to TD, jc.uppercase() to jcol)) }
 
-            if (expanded) {
-                for (q in 0 until steps.length()) {
-                    val s = steps.getJSONObject(q)
-                    val ss = stateOf(s.str("status"), s.str("conclusion"))
-                    val sr = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(5), 0, dp(5)) }
-                    val sg = tvc(stateGlyph(ss), 13, true, stateColor(ss)).apply { gravity = Gravity.CENTER }
-                    if (ss == "running") pulse(sg, 1000L, 0.25f)
-                    sr.addView(sg, lp(dp(24), -2))
-                    val nc = when (ss) { "failure" -> R.color.bad; "skipped", "queued" -> R.color.muted; else -> R.color.fg }
-                    sr.addView(tv(s.getString("name"), 13, false, nc), lp(0, -2, 1f))
-                    val b0 = isoMs(s.str("started_at")); val b1 = isoMs(s.str("completed_at"))
-                    if (b0 > 0 && b1 >= b0) sr.addView(tv(fmtDur((b1 - b0) / 1000), 11, false, R.color.muted))
-                    jc.addView(sr, lp(-1, -2).apply { leftMargin = dp(0) })
-                }
-                val lg = logMap[id] ?: ""
-                if (lg.isNotEmpty() && (js1 == "running" || js1 == "failure")) {
-                    jc.addView(logBox(lg), lp(-1, -2).apply { topMargin = dp(8) })
-                }
-            }
-            if (js1 == "failure") {
-                val jn = j.getString("name")
-                jc.addView(ghost("Copy full log", col(R.color.bad)) {
-                    val cached = fullLog[id]
-                    if (cached != null) copyText("job $jn", "### job: $jn (failed)\n$cached")
-                    else {
-                        toast("Fetching logs...")
-                        bg {
-                            val cl = clean(String(http("GET", "/repos/$full/actions/jobs/$id/logs").inputStream.readBytes()))
-                            fullLog[id] = cl
-                            ui { copyText("job $jn", "### job: $jn (failed)\n$cl") }
-                        }
+        val jrow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(10), 0, dp(4)) }
+        jrow.addView(statusMark(state, prev != state), lp(dp(20), -2).apply { rightMargin = dp(6) })
+        jrow.addView(tmono(jl), lp(0, -2, 1f))
+        l.addView(jrow)
+
+        val steps = j.optJSONArray("steps"); var shown = false
+        if (steps != null) {
+            for (q in 0 until steps.length()) {
+                val st = steps.getJSONObject(q)
+                val name = st.getString("name")
+                val stStatus = st.getString("status")
+                val stConcl = st.optString("conclusion").let { if (it == "null") "" else it }
+                val isRunning = stStatus == "in_progress"
+                val isFailed = stConcl == "failure"
+
+                val row = when {
+                    isRunning -> tline("[ - ]", TA, name, jcolr, true)
+                    stStatus == "completed" -> when (stConcl) {
+                        "success" -> tline("[ OK ]", TG, name, jcolr)
+                        "failure" -> tline("[FAIL]", TR, name, TR)
+                        else -> tline("[SKIP]", TD, name, TD)
                     }
-                }, lp(-2, -2).apply { topMargin = dp(8) })
-            }
-            l.addView(jc, lp(-1, -2).apply { topMargin = dp(10) })
-        }
-
-        // apk
-        if (done && st == "success") {
-            val ac = card()
-            val tx = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-            tx.addView(tv("APK", 15, true))
-            tx.addView(tv(when (art) {
-                1 -> "Downloading from release..."
-                2 -> "Saved: " + File(lastDownloadedPath).name
-                3 -> "Download failed. Is there a release for this run?"
-                else -> "Download the APK from this build's release"
-            }, 12, false, if (art == 3) R.color.bad else R.color.muted))
-            ac.addView(tx, lp(0, -2, 1f))
-            when (art) {
-                1 -> ac.addView(tv("\u2026", 18, true, R.color.muted))
-                2 -> ac.addView(btn("Install") { installApk(lastDownloadedPath) })
-                else -> ac.addView(ghost(if (art == 3) "Retry" else "Download") { bg { dlBlocking(r) } })
-            }
-            l.addView(ac, lp(-1, -2).apply { topMargin = dp(10) })
-        }
-
-        // actions
-        val acts = LinearLayout(this)
-        if (!done) acts.addView(ghost("Cancel run", col(R.color.bad)) { act("cancel") })
-        else {
-            acts.addView(ghost("Re-run") { act("rerun") })
-            if (st == "failure") acts.addView(ghost("Re-run failed jobs") { act("rerun-failed-jobs") })
-        }
-        acts.addView(ghost("Open on GitHub") { openUrl(r.getString("html_url")) })
-        l.addView(bar(acts), lp(-1, -2).apply { topMargin = dp(14) })
-
-        sv?.post { sv.scrollTo(0, y) }
-    }
-    drawFn = { draw() }
-
-    bg {
-        var wasLive = expectLive
-        var waits = 0
-        var notified = false
-        for (i in 0 until 1200) {
-            if (my != live || isDestroyed) return@bg
-            val r = try { JSONObject(api("GET", "/repos/$full/actions/runs/$runId")) }
-                catch (e: Exception) { if (i == 0) throw e else { Thread.sleep(4000); continue } }
-            val jobs = try { JSONObject(api("GET", "/repos/$full/actions/runs/$runId/jobs?per_page=50")).getJSONArray("jobs") } catch (e: Exception) { JSONArray() }
-            val done = r.getString("status") == "completed"
-            if (!done) wasLive = true
-
-            // log tail for running jobs, full log of failed jobs once
-            for (k in 0 until jobs.length()) {
-                val j = jobs.getJSONObject(k)
-                val jid = j.getLong("id")
-                val failedDone = j.getString("status") == "completed" && j.str("conclusion") == "failure"
-                if (j.getString("status") == "in_progress" || (failedDone && !fullLog.containsKey(jid))) {
-                    try {
-                        val cl = clean(String(http("GET", "/repos/$full/actions/jobs/$jid/logs").inputStream.readBytes()))
-                        fullLog[jid] = cl
-                        logMap[jid] = cl.lines().takeLast(60).joinToString("\n")
-                    } catch (e: Exception) { }
+                    else -> tline("[ .. ]", TD, name, TD)
                 }
-            }
+                l.addView(row)
+                // glitch each failed step once, when it first shows up as failed
+                if (isFailed && stepSeen.add("$id/$q")) glitch(row.getChildAt(0) as TextView)
 
-            ui { if (my == live) { lastR = r; lastJ = jobs; draw() } }
-
-            if (done) {
-                // a re-run takes a moment to start: wait for it instead of showing the old result
-                if (!wasLive && expectLive && waits < 5) { waits++; Thread.sleep(3000); continue }
-                if (wasLive && !notified) {
-                    notified = true
-                    val ok = r.str("conclusion") == "success"
-                    notifyBuild(full, ok, "#" + r.optInt("run_number"))
-                    buzz(if (ok) 60L else 180L)
-                    if (ok && ui2.getBoolean("autodl", true)) dlBlocking(r)
-                }
-                return@bg
-            }
-            Thread.sleep(ui2.getInt("poll", 3) * 1000L)
-        }
-    }
-}
-
-// ---------- builds tab ----------
-fun MainActivity.builds() {
-    val repos = localRepos()
-    val l = page("Builds", null, 0, pull = true, tab = 1)
-    val pl = lastPull
-    if (repos.isEmpty()) {
-        empty(l, "\u26A1", "No cloned repositories", "Clone a repository first. Its workflow runs show up here.")
-        return
-    }
-    var idx = repos.indexOfFirst { it.first == ui2.getString("buildRepo", "") }
-    if (idx < 0) idx = 0
-    val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-    var req = 0
-
-    fun load() {
-        val mine = ++req
-        holder.removeAllViews()
-        holder.addView(tv("Loading builds...", 14, false, R.color.muted))
-        val full = repos[idx].second
-        bg {
-            try {
-                val a = JSONObject(api("GET", "/repos/$full/actions/runs?per_page=25")).getJSONArray("workflow_runs")
-                ui {
-                    if (mine == req) {
-                        pl?.finishRefresh(); holder.removeAllViews()
-                        if (a.length() == 0) empty(holder, "\u26A1", "No runs yet", "Push a change or use Run workflow.")
-                        for (i in 0 until a.length()) {
-                            val j = a.getJSONObject(i)
-                            val st = stateOf(j.str("status"), j.str("conclusion"))
-                            val c = card()
-                            val g = tvc(stateGlyph(st), 16, true, stateColor(st)).apply {
-                                gravity = Gravity.CENTER; background = box(withAlpha(stateColor(st), 36), 0, 22)
-                            }
-                            if (st == "running") pulse(g, 1000L, 0.35f)
-                            c.addView(g, lp(dp(40), dp(40)).apply { rightMargin = dp(12) })
-                            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-                            val title = j.str("display_title").ifEmpty { j.str("name") }
-                            info.addView(tv(title, 14, true).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
-                            info.addView(tv("#" + j.optInt("run_number") + "  \u00B7  " + j.str("head_branch") + "  \u00B7  " + ago(j.str("created_at")), 12, false, R.color.muted).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END })
-                            c.addView(info, lp(0, -2, 1f))
-                            val s0 = isoMs(j.str("run_started_at")); val s1 = isoMs(j.str("updated_at"))
-                            if (st != "running" && st != "queued" && s0 > 0) c.addView(tv(fmtDur((s1 - s0) / 1000), 12, false, R.color.muted).apply { setPadding(dp(8), 0, dp(4), 0) })
-                            else c.addView(chip(stateLabel(st), stateColor(st)), lp(-2, -2).apply { leftMargin = dp(8) })
-                            val rid = j.getLong("id")
-                            c.setOnClickListener { runScreen(full, rid, st == "running" || st == "queued") { builds() } }
-                            add(holder, c)
-                        }
+                if ((isRunning || isFailed) && !shown) {
+                    val lg = logMap[id]
+                    if (!lg.isNullOrEmpty()) {
+                        shown = true
+                        l.addView(mono("", 10.5f, TGL).apply {
+                            setTextIsSelectable(true)
+                            text = colorLog(lg)
+                            background = box(TLOG, jcolr, 6)
+                            setPadding(dp(10), dp(8), dp(10), dp(8))
+                            setHorizontallyScrolling(true)
+                        }, lp(-1, -2).apply { topMargin = dp(4); bottomMargin = dp(6) })
                     }
                 }
-            } catch (e: Exception) {
-                ui {
-                    pl?.finishRefresh(); holder.removeAllViews()
-                    alert("Error Occurred", e.message ?: "Unknown error")
+            }
+        }
+
+        // copy button only for failed jobs; it pulses red so it is easy to spot
+        if (jc == "failure") {
+            val cb = tbtn("[ copy logs of failed job: $jname ]", TR) {
+                val cached = fullLog[id]
+                if (cached != null) copyText("job $jname", "### job: $jname (failed)\n$cached")
+                else {
+                    toast(getString(R.string.s_fetching_logs_d3dd49))
+                    bg {
+                        val cl = clean(String(http("GET", "/repos/$full/actions/jobs/$id/logs").inputStream.readBytes()))
+                        fullLog[id] = cl
+                        ui { copyText("job $jname", "### job: $jname (failed)\n$cl") }
+                    }
+                }
+            }
+            l.addView(cb, lp(-2, -2).apply { topMargin = dp(8); bottomMargin = dp(6) })
+            pulse(cb, 1100L, 0.4f)
+        }
+    }
+
+    if (artifactState > 0) {
+        l.addView(tmono(mspan("$ " to TG, "releases" to TC)).apply { setPadding(0, dp(10), 0, dp(4)) })
+        when (artifactState) {
+            1 -> l.addView(tline("[ - ]", TA, "downloading apk from release...", TW, true))
+            2 -> {
+                l.addView(tline("[ OK ]", TG, mspan("apk published " to TT, "-> " to TD, lastReleaseTag to TM), TT))
+                if (lastDownloadedPath.isNotEmpty()) l.addView(tmono(mspan("  saved: " to TD, lastDownloadedPath to TBL), 11f).apply { setHorizontallyScrolling(true) })
+            }
+            else -> l.addView(tline("[FAIL]", TR, "apk download failed", TR))
+        }
+    }
+
+    if (finished) {
+        val ok = r.optString("conclusion") == "success"
+        l.addView(tmono(
+            if (ok) mspan("$ " to TG, "exit " to TW, "0" to TG, "  // build passed" to TD)
+            else mspan("$ " to TR, "exit " to TW, "1" to TR, "  // build failed" to TD)
+        ).apply { setPadding(0, dp(12), 0, dp(0)) })
+    }
+
+    procView?.text = footerText()
+    sv?.post { if (atBottom) sv.fullScroll(View.FOCUS_DOWN) else sv.scrollTo(0, y) }
+}
+
+// continues on the same screen as the push: the upload log is kept in one box above the build log
+fun MainActivity.watch(full: String, sha: String, repo: File, l: LinearLayout, my: Int) {
+    logMap.clear(); fullLog.clear(); jobState.clear(); stepSeen.clear()
+    var artifactState = 0
+
+    val history = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    while (l.childCount > 0) { val v = l.getChildAt(0); l.removeViewAt(0); history.addView(v) }
+    l.addView(history)
+    bootBox = history
+
+    // fake boot lines first, then the real polling starts
+    val boot = history
+    val w = tline("[ - ]", TA, "waiting for workflow run to start...", TW, true)
+    bootSeq(my, boot, listOf(
+        "connecting to github...",
+        "authenticating token...",
+        "repo: $full",
+        "attaching build log stream..."
+    ), 0) {
+        l.addView(w)
+        bg {
+            for (i in 0 until 600) {
+                if (my != live || isDestroyed) return@bg
+                Thread.sleep(3000)
+                val rs = try { JSONObject(api("GET", "/repos/$full/actions/runs?head_sha=$sha")).getJSONArray("workflow_runs") } catch (e: Exception) { continue }
+                if (rs.length() == 0) continue
+                val r = rs.getJSONObject(0)
+                val js = try { JSONObject(api("GET", r.getString("url") + "/jobs")).getJSONArray("jobs") } catch (e: Exception) { continue }
+
+                for (k in 0 until js.length()) {
+                    val j = js.getJSONObject(k)
+                    val jid = j.getLong("id")
+                    val st = j.getString("status")
+                    val c = j.optString("conclusion")
+                    val failedDone = st == "completed" && c == "failure"
+                    if (st == "in_progress" || failedDone) {
+                        if (failedDone && fullLog.containsKey(jid)) continue
+                        try {
+                            val cl = clean(String(http("GET", "/repos/$full/actions/jobs/$jid/logs").inputStream.readBytes()))
+                            fullLog[jid] = cl
+                            logMap[jid] = cl.lines().takeLast(80).joinToString("\n")
+                        } catch (e: Exception) { }
+                    }
+                }
+
+                val done = r.getString("status") == "completed"
+                val success = r.optString("conclusion") == "success"
+
+                if (done && success && artifactState == 0) artifactState = 1
+
+                ui { if (my == live) { if (w.parent == l) l.removeView(w); draw(l, r, js, artifactState, full) } }
+
+                if (done) {
+                    // celebration (pass) or shake (fail), once, when the run finishes
+                    ui { if (my == live) finale(success, l) }
+                    notifyBuild(full, success)
+                    if (success) {
+                        try {
+                            download(full, r)
+                            artifactState = 2
+                        } catch (e: Exception) {
+                            artifactState = 3
+                        }
+                        ui { if (my == live) draw(l, r, js, artifactState, full) }
+                    }
+                    hideProc()
+                    return@bg
+                }
+            }
+            hideProc()
+            ui {
+                if (my == live) {
+                    stopMatrix()
+                    l.addView(tmono(mspan("$ " to TA, "timeout" to TA, "  // stopped watching after 30 min" to TD), 12f))
                 }
             }
         }
     }
-
-    l.addView(segment(repos.map { it.first }, idx) {
-        idx = it; ui2.edit().putString("buildRepo", repos[it].first).apply(); load()
-    }, lp(-1, -2).apply { bottomMargin = dp(10) })
-    l.addView(bar(
-        ghost("\u25B6  Run workflow") { dispatchFlow(repos[idx].second, File(base, repos[idx].first)) },
-        ghost("Open files") { val d = File(base, repos[idx].first); browse(d, d) }
-    ), lp(-1, -2).apply { bottomMargin = dp(12) })
-    l.addView(holder)
-    pl?.onRefresh = { load() }
-    load()
 }
 
-// pick one of the repository's workflows and start it by hand (needs workflow_dispatch in the yml)
-fun MainActivity.dispatchFlow(full: String, repo: File) {
-    bg {
-        val wf = JSONObject(api("GET", "/repos/$full/actions/workflows")).getJSONArray("workflows")
-        val items = ArrayList<Pair<String, Long>>()
-        for (i in 0 until wf.length()) {
-            val w = wf.getJSONObject(i)
-            if (w.getString("state") == "active") items.add(w.getString("name") to w.getLong("id"))
-        }
-        ui {
-            if (items.isEmpty()) toast("No active workflows in this repository")
-            else menuDlg("Run workflow", items.map { it.first }) { k -> runWorkflow(full, items[k].second, repo) }
-        }
-    }
-}
-
-fun MainActivity.runWorkflow(full: String, wfId: Long, repo: File) {
-    bg {
-        val br = meta(repo)[1]
-        val q = "/repos/$full/actions/workflows/$wfId/runs?event=workflow_dispatch&per_page=1"
-        fun latest(): Long {
-            val rs = try { JSONObject(api("GET", q)).getJSONArray("workflow_runs") } catch (e: Exception) { return 0L }
-            return if (rs.length() > 0) rs.getJSONObject(0).getLong("id") else 0L
-        }
-        val prev = latest()
-        http("POST", "/repos/$full/actions/workflows/$wfId/dispatches", JSONObject().put("ref", br).toString())
-        ui { toast("Workflow triggered") }
-        for (i in 0 until 10) {
-            Thread.sleep(2500)
-            val id = latest()
-            if (id != 0L && id != prev) {
-                ui { runScreen(full, id, true) { builds() } }
-                return@bg
-            }
-        }
-        ui { toast("Triggered. Pull down on Builds in a moment.") }
-    }
-}
-
-// ---------- APK ----------
 // APK is published to GitHub Releases by the workflow (tag: build-<run_number>)
 fun MainActivity.download(full: String, r: JSONObject) {
     val n = r.optInt("run_number")
@@ -621,16 +521,4 @@ fun MainActivity.download(full: String, r: JSONObject) {
     lastDownloadedPath = out.absolutePath
     lastReleaseTag = tag
     ui { toast("APK downloaded from release $tag") }
-}
-
-fun MainActivity.installApk(path: String) {
-    val f = File(path)
-    if (!f.exists()) { toast("APK file not found"); return }
-    if (Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
-        toast("Allow installs from Git Action Build, then tap Install again")
-        startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
-        return
-    }
-    val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
-    startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }

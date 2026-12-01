@@ -1,33 +1,29 @@
-# Git Action Build (v2)
+# Git Action Build
 
-Personal Android app to manage GitHub repositories, edit files, push only what changed
-and watch GitHub Actions builds, with notifications and one-tap APK install.
-
-## What is new in v2
-- New design: bottom navigation (Repos, Builds, Settings), bottom-sheet dialogs, cards, chips, accent colors.
-- Repos: live search, filters (All/Private/Public/Cloned), language, stars, last push, delete local copy.
-- Git-style change tracking: M/A badges, Review & push screen, incremental commit (deletes included), custom commit message.
-- Commit history, Builds tab with run history, Run workflow (workflow_dispatch), Re-run, Re-run failed jobs, Cancel.
-- Run screen: progress bar, collapsible jobs and steps, live log tail, copy failed log, auto-download and Install APK.
-- Editor: symbol key bar, status line (Ln/Col), word wrap, font size, go to line.
-- Settings: account, accent color, notifications, auto-download, refresh interval, storage cleanup.
+Personal Android app to manage GitHub repositories, edit files, push changes and
+watch GitHub Actions builds (with a notification when a build passes or fails).
 
 ## Structure
+
 | File | What it holds |
 |---|---|
-| `MainActivity.kt` | Design system, navigation, token, permissions, GitHub API |
-| `RepoScreen.kt` | Repository list and clone |
-| `FileBrowserScreen.kt` | Files, Changes review, Commits, search |
-| `EditorScreen.kt` | Sora editor |
-| `BuildScreen.kt` | Push flows, run screen, Builds tab, APK download/install |
-| `SettingsScreen.kt` | Settings tab |
-| `FileUtils.kt` | Pure helpers and change tracking (unit tested) |
-| `Fx.kt` | Swipe row, pull to refresh, progress bar |
+| `MainActivity.kt` | App start, token, permissions, GitHub API calls, shared UI helpers |
+| `RepoScreen.kt` | Repository list, clone |
+| `FileBrowserScreen.kt` | Folders, file rows (swipe to rename/delete), import, search |
+| `EditorScreen.kt` | Sora editor: find/replace, save, push |
+| `BuildScreen.kt` | Terminal: push steps, build watch, build log, APK download |
+| `TextColorLanguage.kt` | Colors keywords, strings, numbers, comments, functions and types |
+| `FileUtils.kt` | Pure helpers: zip extraction, log cleanup, progress text, file listing |
+| `Fx.kt` | Matrix rain, swipe row, pull to refresh, download counter |
 
 ## Build and test
-- `gradle assembleDebug` / `gradle testDebugUnitTest`
+
+- Build: `gradle assembleDebug`
+- Unit tests: `gradle testDebugUnitTest`
 
 ## Notes
-- Data lives in `/storage/emulated/0/GitActonBuild`; `.gabsnap` stores the pushed state per repo.
-- Installing an APK asks once for "install unknown apps" permission.
-- Run workflow needs `workflow_dispatch` in the workflow yml.
+
+- Data lives in `/storage/emulated/0/GitActonBuild`.
+  `MANAGE_EXTERNAL_STORAGE` is needed on Android 11 and newer.
+  On Android 10 the legacy storage flag in the manifest keeps access working.
+- Build notifications appear while the app process is alive.
