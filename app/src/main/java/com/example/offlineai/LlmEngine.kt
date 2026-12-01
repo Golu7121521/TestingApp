@@ -1,20 +1,32 @@
 package com.example.offlineai
 
 import android.content.Context
+import android.net.Uri
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import java.io.File
 
 /**
- * Offline LLM wrapper. Put the model file at:
- *   Android/data/com.example.offlineai/files/model.task
+ * Model is stored in the app's private internal storage.
+ * No file-path or permission issues.
  */
 class LlmEngine(private val context: Context) {
 
     private var llm: LlmInference? = null
 
-    fun modelFile(): File = File(context.getExternalFilesDir(null), "model.task")
+    fun modelFile(): File = File(context.filesDir, "model.task")
 
-    fun isModelAvailable(): Boolean = modelFile().exists()
+    fun isModelAvailable(): Boolean = modelFile().exists() && modelFile().length() > 0
+
+    /** Copies the user-picked file into app storage. Run on a background thread. */
+    @Synchronized
+    fun importModel(uri: Uri) {
+        close()
+        val input = context.contentResolver.openInputStream(uri)
+            ?: error("Could not open the selected file")
+        input.use { src ->
+            modelFile().outputStream().use { dst -> src.copyTo(dst) }
+        }
+    }
 
     @Synchronized
     fun load() {
@@ -35,6 +47,7 @@ class LlmEngine(private val context: Context) {
         return model.generateResponse(prompt)
     }
 
+    @Synchronized
     fun close() {
         llm?.close()
         llm = null
