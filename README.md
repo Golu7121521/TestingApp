@@ -1,22 +1,14 @@
-# Video Editor (Android)
+# OfflineAI (private, offline)
 
-A simple video editor. Pick clips from your phone, trim them, reorder, mute, remove, and export everything as one MP4 saved to `Movies/VideoEditor`.
+## Setup
+1. Android Studio mein `File > Open` karke is folder ko kholo. Gradle sync hone do.
+2. Model download karo (Hugging Face / Kaggle se) — `gemma3-1b-it-int4.task` (ya MediaPipe format ka koi bhi `.task` LLM).
+3. Phone mein USB debugging on karke PC se push karo:
+   adb push gemma3-1b-it-int4.task /sdcard/Android/data/com.example.offlineai/files/model.task
+   (ya file manager se wahi path banakar copy karo)
+4. App build karke install karo (Run ▶).
 
-Requirements: Android 10 (API 29) or newer, arm64 phone.
-
-## Automatic build
-
-Every push to any branch starts the GitHub Actions workflow in `.github/workflows/build-apk.yml`. It builds the arm64-v8a release APK and publishes it on the Releases page under a tag like `build-12`. No artifacts are uploaded.
-
-## Signing
-
-Without secrets, the APK is signed with the CI debug key, which changes between runs. Installing a new build over an old one will then fail, so uninstall the old version first.
-
-For stable signing, add these repository secrets (Settings > Secrets and variables > Actions):
-
-- `KEYSTORE_BASE64`: base64 of your `.jks` file
-- `KEYSTORE_PASSWORD`
-- `KEY_ALIAS`
-- `KEY_PASSWORD`
-
-Create the keystore with `keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias key0`.
+## Notes
+- Phone par RAM kam hai: 1B model hi use karo.
+- Pehli baar load hone mein 10–30 sec lag sakte hain. Reply dheere aayega, ye normal hai.
+- INTERNET permission nahi hai, isliye app network use nahi karta.
