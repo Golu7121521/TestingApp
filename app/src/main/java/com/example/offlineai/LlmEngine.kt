@@ -45,10 +45,7 @@ class LlmEngine(val context: Context) {
         try {
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modelFile().absolutePath)
-                .setMaxTokens(256)      // 512 se kam: kam memory
-                .setTopK(40)
-                .setTemperature(0.8f)
-                .setRandomSeed(0)
+                .setMaxTokens(256)
                 .build()
             llm = LlmInference.createFromOptions(context, options)
         } finally {
