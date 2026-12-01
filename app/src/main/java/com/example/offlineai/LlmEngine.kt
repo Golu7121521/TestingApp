@@ -1,11 +1,12 @@
 package com.example.offlineai
 
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import java.io.File
 
-class LlmEngine(private val context: Context) {
+class LlmEngine(val context: Context) {
 
     private var llm: LlmInference? = null
     private val prefs = context.getSharedPreferences("llm_state", Context.MODE_PRIVATE)
@@ -16,8 +17,15 @@ class LlmEngine(private val context: Context) {
 
     fun isLoaded(): Boolean = llm != null
 
-    /** True if the previous load never finished (app probably crashed while loading). */
     fun lastLoadCrashed(): Boolean = prefs.getBoolean("loading", false)
+
+    /** Free RAM in MB, for debugging. */
+    fun availableRamMb(): Long {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        return info.availMem / (1024 * 1024)
+    }
 
     @Synchronized
     fun importModel(uri: Uri) {
@@ -33,12 +41,11 @@ class LlmEngine(private val context: Context) {
     @Synchronized
     fun load() {
         if (llm != null) return
-        // commit() synchronously: if the app crashes natively below, this flag stays true
         prefs.edit().putBoolean("loading", true).commit()
         try {
             val options = LlmInference.LlmInferenceOptions.builder()
                 .setModelPath(modelFile().absolutePath)
-                .setMaxTokens(512)
+                .setMaxTokens(256)      // 512 se kam: kam memory
                 .setTopK(40)
                 .setTemperature(0.8f)
                 .setRandomSeed(0)

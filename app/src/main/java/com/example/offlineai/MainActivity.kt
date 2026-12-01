@@ -13,16 +13,30 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 class MainActivity : ComponentActivity() {
     private lateinit var engine: LlmEngine
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Java exceptions ka log file mein save karo, taaki agli baar dikh sake
+        val crashFile = File(filesDir, "last_crash.txt")
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                crashFile.writeText(throwable.stackTraceToString().take(4000))
+            } catch (_: Exception) {
+            }
+            previous?.uncaughtException(thread, throwable)
+        }
+
         engine = LlmEngine(applicationContext)
         setContent {
             MaterialTheme {
@@ -39,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun ChatScreen(engine: LlmEngine) {
+    val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -82,13 +97,19 @@ fun ChatScreen(engine: LlmEngine) {
     }
 
     LaunchedEffect(Unit) {
+        val crashFile = File(ctx.filesDir, "last_crash.txt")
+        if (crashFile.exists()) {
+            messages.add(false to "Previous app crash log:\n" + crashFile.readText())
+            crashFile.delete()
+        }
+        val ram = engine.availableRamMb()
         status = when {
             !engine.isModelAvailable() ->
-                "No model yet. Tap 'Import model' and pick your .task file."
+                "No model yet. Tap 'Import model' and pick your .task file. Free RAM: $ram MB"
             engine.lastLoadCrashed() ->
-                "Last load crashed (model may be too big for this phone). Try 'Load model' once, or delete it and import a smaller model."
+                "Last load crashed. Free RAM: $ram MB. Try 'Load model' once, or delete and re-import."
             else ->
-                "Model found. Tap 'Load model'."
+                "Model found. Tap 'Load model'. Free RAM: $ram MB"
         }
     }
 
