@@ -96,9 +96,9 @@ fun MainActivity.renderRepoWorkspace(l: LinearLayout, a: JSONArray) {
     }
     statsRow.addView(statBadge(a.length().toString(), "Repositories"), lp(0, -2, 1f).apply { rightMargin = dp(8) })
     statsRow.addView(statBadge(clonedCount.toString(), "Cloned Local"), lp(0, -2, 1f).apply { rightMargin = dp(8) })
-    statsRow.addView(statBadge(apkCount.toString(), "Built APKs"), lp(0, -2, 1f).apply {
+    statsRow.addView(statBadge(apkCount.toString(), "Built APKs").apply {
         setOnClickListener { showArtifactsVault() }
-    })
+    }, lp(0, -2, 1f))
     hero.addView(statsRow)
     l.addView(hero, lp(-1, -2).apply { bottomMargin = dp(14) })
 

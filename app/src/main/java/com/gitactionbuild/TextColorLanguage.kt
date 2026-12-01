@@ -99,13 +99,13 @@ class ColorAnalyzer : SimpleAnalyzeManager<Unit>() {
                 "async|await|yield|from|in|is|as|and|or|not|with|lambda|pass|export|type|implements|extends"
 
         private val TOKEN = Regex(
-            "(//[^\n]*|#[^\n]*|/\*[\s\S]*?\*/|<!--[\s\S]*?-->)" +
-                "|("(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`)" +
-                "|(@[A-Za-z_]\w*|^[ \t]*[A-Za-z0-9_-]+(?=\s*:))" +
-                "|(\b0x[0-9a-fA-F]+\b|\b\d+(?:\.\d+)?\b)" +
-                "|(\b(?:$KEYWORDS)\b)" +
-                "|(\b[A-Za-z_]\w*(?=\s*\())" +
-                "|(\b[A-Z]\w*\b)",
+            "(//[^\\n]*|#[^\\n]*|/\\*[\\s\\S]*?\\*/|<!--[\\s\\S]*?-->)" +
+                "|(\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:\\\\.|[^`\\\\])*`)" +
+                "|(@[A-Za-z_]\\w*|^[ \\t]*[A-Za-z0-9_-]+(?=\\s*:))" +
+                "|(\\b0x[0-9a-fA-F]+\\b|\\b\\d+(?:\\.\\d+)?\\b)" +
+                "|(\\b(?:$KEYWORDS)\\b)" +
+                "|(\\b[A-Za-z_]\\w*(?=\\s*\\())" +
+                "|(\\b[A-Z]\\w*\\b)",
             RegexOption.MULTILINE
         )
     }

@@ -35,7 +35,7 @@ fun unzip(i: InputStream, out: File) {
 }
 
 fun clean(t: String): String {
-    val ansi = Regex("\u001B\[[0-9;]*m"); val ts = Regex("^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ")
+    val ansi = Regex("\u001B\\[[0-9;]*m"); val ts = Regex("^\\uFEFF?\\d{4}-\\d\\d-\\d\\dT[\\d:.]+Z ")
     return t.lines().joinToString("\n") { ts.replace(ansi.replace(it, ""), "") }
 }
 
