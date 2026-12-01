@@ -1,29 +1,22 @@
-# Git Action Build
+# Video Editor (Android)
 
-Personal Android app to manage GitHub repositories, edit files, push changes and
-watch GitHub Actions builds (with a notification when a build passes or fails).
+A simple video editor. Pick clips from your phone, trim them, reorder, mute, remove, and export everything as one MP4 saved to `Movies/VideoEditor`.
 
-## Structure
+Requirements: Android 10 (API 29) or newer, arm64 phone.
 
-| File | What it holds |
-|---|---|
-| `MainActivity.kt` | App start, token, permissions, GitHub API calls, shared UI helpers |
-| `RepoScreen.kt` | Repository list, clone |
-| `FileBrowserScreen.kt` | Folders, file rows (swipe to rename/delete), import, search |
-| `EditorScreen.kt` | Sora editor: find/replace, save, push |
-| `BuildScreen.kt` | Terminal: push steps, build watch, build log, APK download |
-| `TextColorLanguage.kt` | Colors keywords, strings, numbers, comments, functions and types |
-| `FileUtils.kt` | Pure helpers: zip extraction, log cleanup, progress text, file listing |
-| `Fx.kt` | Matrix rain, swipe row, pull to refresh, download counter |
+## Automatic build
 
-## Build and test
+Every push to any branch starts the GitHub Actions workflow in `.github/workflows/build-apk.yml`. It builds the arm64-v8a release APK and publishes it on the Releases page under a tag like `build-12`. No artifacts are uploaded.
 
-- Build: `gradle assembleDebug`
-- Unit tests: `gradle testDebugUnitTest`
+## Signing
 
-## Notes
+Without secrets, the APK is signed with the CI debug key, which changes between runs. Installing a new build over an old one will then fail, so uninstall the old version first.
 
-- Data lives in `/storage/emulated/0/GitActonBuild`.
-  `MANAGE_EXTERNAL_STORAGE` is needed on Android 11 and newer.
-  On Android 10 the legacy storage flag in the manifest keeps access working.
-- Build notifications appear while the app process is alive.
+For stable signing, add these repository secrets (Settings > Secrets and variables > Actions):
+
+- `KEYSTORE_BASE64`: base64 of your `.jks` file
+- `KEYSTORE_PASSWORD`
+- `KEY_ALIAS`
+- `KEY_PASSWORD`
+
+Create the keystore with `keytool -genkey -v -keystore release.jks -keyalg RSA -keysize 2048 -validity 10000 -alias key0`.
