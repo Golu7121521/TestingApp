@@ -48,14 +48,17 @@ fun ChatScreen(engine: LlmEngine) {
 
     val loadModel: () -> Unit = {
         scope.launch {
-            status = "Loading model... (first time can take 30 sec)"
+            busy = true
+            status = "Loading model... (first time can take 30 sec or more)"
             try {
                 withContext(Dispatchers.IO) { engine.load() }
                 ready = true
                 status = "Ready (100% offline)"
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 ready = false
                 status = "Load error: ${e.message}"
+            } finally {
+                busy = false
             }
         }
     }
@@ -63,28 +66,34 @@ fun ChatScreen(engine: LlmEngine) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) {
             scope.launch {
+                busy = true
                 status = "Copying model file, please wait..."
                 try {
                     withContext(Dispatchers.IO) { engine.importModel(uri) }
-                    loadModel()
-                } catch (e: Exception) {
+                    ready = false
+                    status = "Model copied. Tap 'Load model'."
+                } catch (e: Throwable) {
                     status = "Import error: ${e.message}"
+                } finally {
+                    busy = false
                 }
             }
         }
     }
 
     LaunchedEffect(Unit) {
-        if (engine.isModelAvailable()) {
-            loadModel()
-        } else {
-            status = "No model yet. Tap 'Import model' and pick your .task file."
+        status = when {
+            !engine.isModelAvailable() ->
+                "No model yet. Tap 'Import model' and pick your .task file."
+            engine.lastLoadCrashed() ->
+                "Last load crashed (model may be too big for this phone). Try 'Load model' once, or delete it and import a smaller model."
+            else ->
+                "Model found. Tap 'Load model'."
         }
     }
 
     Column(Modifier.fillMaxSize().padding(8.dp)) {
         Text(status, style = MaterialTheme.typography.labelMedium)
-
         Spacer(Modifier.height(8.dp))
 
         Button(
@@ -93,6 +102,37 @@ fun ChatScreen(engine: LlmEngine) {
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Import model (.task file)")
+        }
+
+        if (engine.isModelAvailable() && !ready) {
+            Spacer(Modifier.height(4.dp))
+            Button(
+                onClick = { loadModel() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Load model")
+            }
+        }
+
+        if (engine.isModelAvailable()) {
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        withContext(Dispatchers.IO) { engine.deleteModel() }
+                        ready = false
+                        messages.clear()
+                        status = "Model deleted. Import a new one."
+                        busy = false
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Delete model")
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -126,7 +166,7 @@ fun ChatScreen(engine: LlmEngine) {
                         val reply = withContext(Dispatchers.Default) {
                             try {
                                 engine.generate(question)
-                            } catch (e: Exception) {
+                            } catch (e: Throwable) {
                                 "Error: ${e.message}"
                             }
                         }
