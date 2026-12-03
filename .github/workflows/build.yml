@@ -37,7 +37,7 @@ jobs:
           flutter create --org com.desiflix --project-name hindi_movie_stream --platforms=android .
           rm -rf test
 
-      - name: Apply Native Files and Configure Gradle
+      - name: Apply Native Files and Configure Gradle & Kotlin
         run: |
           PKG="android/app/src/main/kotlin/com/desiflix/hindi_movie_stream"
           mkdir -p "$PKG" android/app/src/main/res/xml
@@ -45,6 +45,17 @@ jobs:
           cp native/MainActivity.kt native/DownloadService.kt "$PKG"/
           cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
           cp native/network_security_config.xml android/app/src/main/res/xml/
+
+          # Upgrade Kotlin Gradle Plugin to 2.1.0 in settings.gradle
+          if [ -f android/settings.gradle ]; then
+            sed -i -E 's/id "org\.jetbrains\.kotlin\.android" version "[^"]+"/id "org.jetbrains.kotlin.android" version "2.1.0"/' android/settings.gradle
+            sed -i -E 's/id "com\.android\.application" version "[^"]+"/id "com.android.application" version "8.3.2"/' android/settings.gradle
+          fi
+
+          # Upgrade Gradle Wrapper to 8.5 for AGP 8.3.2 compatibility
+          if [ -f android/gradle/wrapper/gradle-wrapper.properties ]; then
+            sed -i -E 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.5-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
+          fi
 
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             [ -f "$f" ] || continue
