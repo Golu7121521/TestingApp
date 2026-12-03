@@ -1,46 +1,76 @@
-name: Build and Release APK
+name: Build CineFlix ARM64 Release APK
 
 on:
   push:
-    branches: ['**']
+    branches:
+      - main
+      - master
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build ARM64 APK
+    runs-on: ubuntu-24.04
+
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout Repository
+        uses: actions/checkout@v4
 
-      - name: Unzip project if only a zip was uploaded
-        run: |
-          if [ ! -f settings.gradle.kts ]; then
-            ZIP=$(ls *.zip 2>/dev/null | head -n 1)
-            if [ -n "$ZIP" ]; then unzip -o "$ZIP"; fi
-          fi
-
-      - uses: actions/setup-java@v4
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - uses: gradle/actions/setup-gradle@v4
+      - name: Setup Flutter 3.27.4
+        uses: subosito/flutter-action@v2
         with:
-          gradle-version: '8.9'
-          cache-disabled: true
+          flutter-version: '3.27.4'
+          channel: stable
+          cache: false
 
-      - name: Build arm64 release APK
-        run: gradle assembleRelease --no-daemon --stacktrace
-
-      - name: Publish APK to Releases
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate Android Project Structure
         run: |
-          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          cp "$APK" VideoEditor-arm64-v8a.apk
-          TAG="v1.0.${{ github.run_number }}"
-          gh release create "$TAG" VideoEditor-arm64-v8a.apk \
-            --target "${{ github.sha }}" \
-            --title "Video Editor $TAG" \
-            --notes "arm64-v8a APK built automatically from commit ${{ github.sha }}"
+          flutter create --org com.desiflix --project-name hindi_movie_stream --platforms=android .
+          rm -rf test
+
+      - name: Apply Native Files and Configure Gradle
+        run: |
+          PKG="android/app/src/main/kotlin/com/desiflix/hindi_movie_stream"
+          mkdir -p "$PKG" android/app/src/main/res/xml
+          rm -f "$PKG"/MainActivity.kt
+          cp native/MainActivity.kt native/DownloadService.kt "$PKG"/
+          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
+          cp native/network_security_config.xml android/app/src/main/res/xml/
+
+          for f in android/app/build.gradle android/app/build.gradle.kts; do
+            [ -f "$f" ] || continue
+            sed -i -E 's/minSdk(Version)? *=? *flutter\.minSdkVersion/minSdk = 23/' "$f"
+            sed -i -E 's/targetSdk(Version)? *=? *flutter\.targetSdkVersion/targetSdk = 34/' "$f"
+          done
+
+      - name: Fetch Flutter Dependencies
+        run: flutter pub get
+
+      - name: Build Release APK (ARM64 Only)
+        run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
+
+      - name: Rename Output APK
+        run: |
+          mkdir -p release_apk
+          cp build/app/outputs/flutter-apk/app-release.apk release_apk/CineFlix-arm64-v8a.apk
+
+      - name: Publish Direct to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "v1.0.${{ github.run_number }}"
+          name: "CineFlix Release v1.0.${{ github.run_number }}"
+          body: "Automated ARM64 Release APK build for CineFlix Offline Movie Downloader & Player."
+          files: release_apk/CineFlix-arm64-v8a.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
