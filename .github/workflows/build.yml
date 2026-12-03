@@ -1,10 +1,7 @@
-name: Build CineFlix ARM64 Release APK
-
+name: Build Git Action Build APK
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,87 +9,32 @@ permissions:
 
 jobs:
   build:
-    name: Build ARM64 APK
-    runs-on: ubuntu-24.04
-
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
-
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
-
-      - name: Setup Flutter 3.27.4
-        uses: subosito/flutter-action@v2
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
         with:
-          flutter-version: '3.27.4'
-          channel: stable
-          cache: false
+          gradle-version: 8.7
 
-      - name: Generate Android Project Structure
-        run: |
-          flutter create --org com.desiflix --project-name hindi_movie_stream --platforms=android .
-          rm -rf test
+      - name: Unit tests
+        run: gradle testDebugUnitTest --no-daemon
 
-      - name: Apply Native Files and Configure Gradle
-        run: |
-          PKG="android/app/src/main/kotlin/com/desiflix/hindi_movie_stream"
-          mkdir -p "$PKG" android/app/src/main/res/xml
-          rm -f "$PKG"/MainActivity.kt
-          cp native/MainActivity.kt native/DownloadService.kt "$PKG"/
-          cp native/AndroidManifest.xml android/app/src/main/AndroidManifest.xml
-          cp native/network_security_config.xml android/app/src/main/res/xml/
+      - name: Build release APK (shrunk)
+        run: gradle assembleRelease --no-daemon
 
-          for f in android/app/build.gradle android/app/build.gradle.kts; do
-            [ -f "$f" ] || continue
-            sed -i -E 's/minSdk(Version)? *=? *flutter\.minSdkVersion/minSdk = 23/' "$f"
-            sed -i -E 's/targetSdk(Version)? *=? *flutter\.targetSdkVersion/targetSdk = 34/' "$f"
-          done
-
-      - name: Pin Kotlin / AGP / Gradle versions
-        run: |
-          # Kotlin 1.9.25: metadata readable by AGP 8.3.2's R8 (2.1.x is NOT)
-          sed -i -E 's/id "org\.jetbrains\.kotlin\.android" version "[^"]+"/id "org.jetbrains.kotlin.android" version "1.9.25"/' android/settings.gradle
-          sed -i -E 's/id "com\.android\.application" version "[^"]+"/id "com.android.application" version "8.3.2"/' android/settings.gradle
-          sed -i -E 's|distributionUrl=.*|distributionUrl=https\\://services.gradle.org/distributions/gradle-8.5-all.zip|' android/gradle/wrapper/gradle-wrapper.properties
-          # Force every module (plugins + app) onto the same stdlib; kills the 2.2.0/2.1.0 leaks
-          cat >> android/build.gradle <<'EOG'
-
-          allprojects {
-              configurations.all {
-                  resolutionStrategy {
-                      force "org.jetbrains.kotlin:kotlin-stdlib:1.9.25"
-                      force "org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.9.25"
-                      force "org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.9.25"
-                      force "org.jetbrains.kotlin:kotlin-stdlib-common:1.9.25"
-                  }
-              }
-          }
-          EOG
-          grep -n "kotlin\|com.android" android/settings.gradle
-
-      - name: Fetch Flutter Dependencies
-        run: flutter pub get
-
-      - name: Build Release APK (ARM64 Only)
-        run: flutter build apk --release --target-platform android-arm64 --no-tree-shake-icons
-
-      - name: Rename Output APK
-        run: |
-          mkdir -p release_apk
-          cp build/app/outputs/flutter-apk/app-release.apk release_apk/CineFlix-arm64-v8a.apk
-
-      - name: Publish Direct to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: "v1.0.${{ github.run_number }}"
-          name: "CineFlix Release v1.0.${{ github.run_number }}"
-          body: "Automated ARM64 Release APK build for CineFlix Offline Movie Downloader & Player."
-          files: release_apk/CineFlix-arm64-v8a.apk
-          draft: false
-          prerelease: false
+      - name: Publish APK to Releases
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
+          cp "$APK" GitActionBuild.apk
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" GitActionBuild.apk \
+            --title "Build #${{ github.run_number }}" \
+            --notes "APK built from commit ${{ github.sha }}" \
+            --target "${{ github.sha }}" \
+          || gh release upload "$TAG" GitActionBuild.apk --clobber
