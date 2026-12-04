@@ -116,7 +116,12 @@ fun MainActivity.settings() {
                 shape = GradientDrawable.OVAL; setColor(c)
                 if (on) setStroke(dp(3), col(R.color.fg))
             }
-            setOnClickListener { accent = c; ui2.edit().putInt("accent", c).apply(); settings() }
+            setOnClickListener {
+                accent = c; spinnerColor = c
+                ui2.edit().putInt("accent", c).apply()
+                setAppIcon(ACCENTS.indexOf(c))
+                settings()
+            }
         }, lp(dp(36), dp(36)).apply { rightMargin = dp(12) })
     }
     look.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(sw) }, lp(-1, -2).apply { bottomMargin = dp(12) })
@@ -157,4 +162,16 @@ fun MainActivity.settings() {
     val ver = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "" } catch (e: Exception) { "" }
     abt.addView(tv("Git Action Build  v$ver", 15, true).apply { setPadding(0, dp(10), 0, dp(2)) })
     abt.addView(tv("Edit, push and watch GitHub Actions builds from your phone.", 12, false, R.color.muted).apply { setPadding(0, 0, 0, dp(10)) })
+}
+
+// launcher icon follows the accent: one activity-alias per color, only one enabled
+fun MainActivity.setAppIcon(idx: Int) {
+    if (idx < 0) return
+    val pm = packageManager
+    try {
+        pm.setComponentEnabledSetting(ComponentName(this, "com.gitactionbuild.Icon$idx"),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        for (i in 0 until ACCENTS.size) if (i != idx) pm.setComponentEnabledSetting(ComponentName(this, "com.gitactionbuild.Icon$i"),
+            android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+    } catch (e: Exception) { }
 }

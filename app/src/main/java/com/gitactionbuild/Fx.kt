@@ -128,6 +128,9 @@ class SwipeRow(c: Context, private val fg: View, bgv: View, private val reveal: 
 }
 
 // Small arc spinner used by the pull-to-refresh header.
+// set from the app whenever the accent color changes
+var spinnerColor: Int = Color.parseColor("#6C5CE7")
+
 class SpinnerView(c: Context) : View(c) {
     private val dd = resources.displayMetrics.density
     private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -160,6 +163,7 @@ class SpinnerView(c: Context) : View(c) {
     }
 
     override fun onDraw(cv: Canvas) {
+        p.color = spinnerColor
         val pad = p.strokeWidth
         cv.drawArc(RectF(pad, pad, width - pad, height - pad), angle, 270f, false, p)
     }

@@ -48,12 +48,14 @@ import io.github.rosemoe.sora.event.SelectionChangeEvent
 // Repository list: search, filters, clone and open.
 
 private var repoQuery = ""
+private var curHolder: LinearLayout? = null
 private var repoFilter = 0 // 0 all, 1 private, 2 public, 3 cloned
 
 fun MainActivity.repos() {
     val l = page("Repositories", null, 0, pull = true, tab = 0)
     val pl = lastPull
     val holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+    curHolder = holder
 
     val search = field("Search repositories", repoQuery)
     search.addTextChangedListener(object : TextWatcher {
@@ -67,11 +69,13 @@ fun MainActivity.repos() {
     l.addView(holder)
 
     pl?.onRefresh = { loadRepos(holder, pl) }
-    if (repoCache != null) renderRepos(holder)   // cached list shows instantly, the refresh follows
-    loadRepos(holder, pl)
+    // fetched once per app start; after that the cached list is shown and only a pull-down refreshes
+    if (repoCache != null) renderRepos(holder) else loadRepos(holder, pl)
 }
 
 fun MainActivity.loadRepos(holder: LinearLayout, pl: PullLayout?) {
+    if (reposLoading) { pl?.finishRefresh(); return }
+    reposLoading = true
     if (repoCache == null) holder.addView(tv("Loading repositories...", 14, false, R.color.muted))
     bg {
         try {
@@ -79,9 +83,10 @@ fun MainActivity.loadRepos(holder: LinearLayout, pl: PullLayout?) {
             if (userLogin.isEmpty()) {
                 try { userLogin = JSONObject(api("GET", "/user")).getString("login") } catch (e: Exception) { }
             }
-            ui { repoCache = a; renderRepos(holder); pl?.finishRefresh() }
+            ui { reposLoading = false; repoCache = a; renderRepos(curHolder ?: holder); pl?.finishRefresh() }
         } catch (e: Exception) {
             ui {
+                reposLoading = false
                 pl?.finishRefresh()
                 if (repoCache == null) holder.removeAllViews()
                 alert("Error Occurred", e.message ?: "Unknown error")
@@ -117,7 +122,8 @@ fun MainActivity.renderRepos(holder: LinearLayout) {
         head.addView(chip(if (priv) "Private" else "Public", col(if (priv) R.color.warn else R.color.muted)),
             lp(-2, -2).apply { leftMargin = dp(8) })
         info.addView(head)
-        if (desc.isNotEmpty()) info.addView(tv(desc, 12, false, R.color.muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END },
+        // always one line so every card has the same height
+        info.addView(tv(if (desc.isEmpty()) "No description" else desc, 12, false, R.color.muted).apply { setSingleLine(); ellipsize = TextUtils.TruncateAt.END },
             lp(-1, -2).apply { topMargin = dp(2) })
 
         val meta = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }

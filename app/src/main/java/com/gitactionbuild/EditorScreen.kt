@@ -51,7 +51,9 @@ fun MainActivity.languageFor(f: File): Language = TextColorLanguage()
 
 fun MainActivity.makeEditor(f: File, text: String, fontSp: Float, wrap: Boolean): CodeEditor {
     val dp = resources.displayMetrics.density
-    val scheme = EditorColorScheme()
+    // dark base so parts we do not color by hand (gutter, handles, popups) are not white
+    val scheme: EditorColorScheme = if (isNight) io.github.rosemoe.sora.widget.schemes.SchemeDarcula() else EditorColorScheme()
+    scheme.setColor(EditorColorScheme.LINE_NUMBER_BACKGROUND, col(R.color.bg))
     scheme.setColor(EditorColorScheme.WHOLE_BACKGROUND, col(R.color.bg))
     scheme.setColor(EditorColorScheme.TEXT_NORMAL, col(R.color.fg))
     scheme.setColor(EditorColorScheme.LINE_NUMBER, col(R.color.muted))
@@ -96,10 +98,7 @@ fun MainActivity.edit(repo: File, dir: File, f: File) {
     var wrap = ui2.getBoolean("wrap", false)
     val ed = makeEditor(f, f.readText(), fontSp, wrap)
     val frame = FrameLayout(this).apply { layoutParams = lp(-1, 0, 1f) }
-    // accent flash over the editor after save; the view does not take touches
-    val flashView = View(this).apply { setBackgroundColor(col(R.color.ok)); alpha = 0f }
     frame.addView(ed, FrameLayout.LayoutParams(-1, -1))
-    frame.addView(flashView, FrameLayout.LayoutParams(-1, -1))
 
     val status = tv("", 11, false, R.color.muted).apply { typeface = Typeface.MONOSPACE }
     fun updStatus() {
@@ -121,10 +120,6 @@ fun MainActivity.edit(repo: File, dir: File, f: File) {
     }
     ed.subscribeAlways<SelectionChangeEvent> { updStatus() }
 
-    fun flashSave() {
-        flashView.alpha = 0.18f
-        flashView.animate().alpha(0f).setDuration(800).start()
-    }
     fun markClean() {
         dirty = false
         title?.text = f.name
@@ -133,8 +128,7 @@ fun MainActivity.edit(repo: File, dir: File, f: File) {
     fun save() {
         f.writeText(ed.text.toString())
         markClean()
-        flashSave()
-        slideToast(frame, "Saved")
+        toast("Saved")
     }
     // leaving the file (back) saves unsaved changes
     fun autoSave() {

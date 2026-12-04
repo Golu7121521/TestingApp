@@ -185,11 +185,17 @@ fun MainActivity.deleteFile(repo: File, dir: File, f: File) {
 }
 
 fun MainActivity.menu(repo: File, dir: File, f: File) {
-    menuDlg(f.name, listOf("Rename", "Delete", "Push this file", "Copy path", "Export to device")) { w ->
+    menuDlg(f.name, listOf("Rename", "Delete", if (f.isDirectory) "Push this folder" else "Push this file", "Copy path", "Export to device")) { w ->
         when (w) {
             0 -> renameFile(repo, dir, f)
             1 -> deleteFile(repo, dir, f)
-            2 -> if (f.isFile) askCommit("Update " + f.relativeTo(repo).path) { m -> pushOne(repo, f, m) } else toast("Use Review & push for folders")
+            2 -> if (f.isFile) askCommit("Update " + f.relativeTo(repo).path) { m -> pushOne(repo, f, m) } else {
+                // folder: push the pending changes (new, modified, deleted) that are inside it
+                val pre = f.relativeTo(repo).path + "/"
+                val sub = changesOf(repo).filter { it.path.startsWith(pre) }
+                if (sub.isEmpty()) toast("No changes in this folder")
+                else askCommit("Update " + sub.size + (if (sub.size == 1) " file" else " files") + " in " + f.name) { m -> pushChanges(repo, sub, m) }
+            }
             3 -> copyText("path", f.relativeTo(repo).path)
             4 -> bg {
                 val stamp = java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date())

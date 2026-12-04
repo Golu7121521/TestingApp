@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     var accent = 0
     var userLogin = ""
     var repoCache: JSONArray? = null
+    var reposLoading = false
     val logMap = ConcurrentHashMap<Long, String>()
     val fullLog = ConcurrentHashMap<Long, String>()
     var lastFind = ""
@@ -97,7 +98,7 @@ class MainActivity : ComponentActivity() {
     fun dp(x: Int) = (x * resources.displayMetrics.density).toInt()
     fun col(i: Int) = getColor(i)
     fun ui(f: () -> Unit) = runOnUiThread(f)
-    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()
+    fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
     fun withAlpha(c: Int, a: Int) = (c and 0x00FFFFFF) or (a shl 24)
     fun openUrl(u: String) = startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
 
@@ -354,7 +355,7 @@ class MainActivity : ComponentActivity() {
     // thin bottom bar: icons only, the selected tab shows its name in an accent pill
     fun bottomNav(sel: Int): View {
         val bar = LinearLayout(this).apply {
-            tag = "nav"; gravity = Gravity.CENTER; setPadding(dp(16), dp(4), dp(16), dp(4))
+            tag = "nav"; gravity = Gravity.CENTER; setPadding(dp(16), dp(8), dp(16), dp(8))
             background = box(col(R.color.card), col(R.color.stroke), 0)
             elevation = dp(6).toFloat()
         }
@@ -363,8 +364,8 @@ class MainActivity : ComponentActivity() {
             val on = i == sel
             val c = if (on) accent else col(R.color.muted)
             val cell = LinearLayout(this).apply {
-                gravity = Gravity.CENTER; setPadding(dp(10), dp(6), dp(10), dp(6))
-                if (on) background = box(withAlpha(accent, 34), 0, 18)
+                gravity = Gravity.CENTER; setPadding(dp(12), dp(8), dp(12), dp(8))
+                if (on) background = box(withAlpha(accent, 34), 0, 20)
                 addView(icon(g, 20, c))
                 if (on) addView(tvc(n, 12, true, c).apply { setPadding(dp(6), 0, 0, 0) })
                 press(this, 0.92f)
@@ -372,7 +373,7 @@ class MainActivity : ComponentActivity() {
                     if (!on) { live++; when (i) { 0 -> repos(); 1 -> builds(); else -> settings() } }
                 }
             }
-            bar.addView(cell, lp(0, dp(36), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            bar.addView(cell, lp(0, dp(46), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         }
         return bar
     }
@@ -484,7 +485,7 @@ class MainActivity : ComponentActivity() {
     // ---------- lifecycle ----------
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
-        accent = ui2.getInt("accent", col(R.color.p1))
+        accent = ui2.getInt("accent", col(R.color.p1)); spinnerColor = accent
         bars()
         window.statusBarColor = 0; window.navigationBarColor = 0
         root = LinearLayout(this).apply {
