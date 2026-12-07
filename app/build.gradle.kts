@@ -1,39 +1,44 @@
-plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
 android {
-    namespace = "com.gitactionbuild"
-    compileSdk = 36
+    namespace = "com.localhost.server"
+    compileSdk = 34
+
     defaultConfig {
-        applicationId = "com.gitactionbuild"
-        minSdk = 24; targetSdk = 35; versionCode = 3; versionName = "2.0"
+        applicationId = "com.localhost.server"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
     }
-    compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+
+    // Build only the arm64-v8a APK (no universal APK).
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
+        }
+    }
 
     buildTypes {
         release {
-            // shrink code and resources; features stay the same
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // personal use: sign with the debug key so the release APK installs directly
+            isMinifyEnabled = false
+            // Debug-signed so the APK installs directly without extra secrets.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
 
-    packaging {
-        resources {
-            excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/LICENSE*", "META-INF/NOTICE*")
-        }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
     }
-}
 
-dependencies {
-    testImplementation("junit:junit:4.13.2")
-    implementation("io.github.rosemoe:editor:0.24.6")
-    implementation("androidx.security:security-crypto:1.0.0")
-    implementation("androidx.activity:activity:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
-}
-
-kotlin {
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
+    kotlinOptions {
+        jvmTarget = "17"
+    }
 }
