@@ -24,6 +24,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        wwwDirOf(this) // make sure the hosted www folder (with sample page) exists
         buildUi()
         ServerState.listener = { runOnUiThread { refresh() } }
         refresh()
@@ -66,18 +67,27 @@ class MainActivity : Activity() {
         }
         root.addView(portInput)
 
-        val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val startBtn = Button(this).apply {
+        val serverButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        serverButtons.addView(Button(this).apply {
             text = "Start"
             setOnClickListener { startServer() }
-        }
-        val stopBtn = Button(this).apply {
+        }, weightParams())
+        serverButtons.addView(Button(this).apply {
             text = "Stop"
             setOnClickListener { stopServer() }
-        }
-        buttons.addView(startBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        buttons.addView(stopBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        root.addView(buttons)
+        }, weightParams())
+        root.addView(serverButtons)
+
+        val toolButtons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        toolButtons.addView(Button(this).apply {
+            text = "API Tester"
+            setOnClickListener { startActivity(Intent(this@MainActivity, ApiTesterActivity::class.java)) }
+        }, weightParams())
+        toolButtons.addView(Button(this).apply {
+            text = "Files"
+            setOnClickListener { startActivity(Intent(this@MainActivity, FileManagerActivity::class.java)) }
+        }, weightParams())
+        root.addView(toolButtons)
 
         logView = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -87,13 +97,12 @@ class MainActivity : Activity() {
             setPadding(dp(8), dp(8), dp(8), dp(8))
         }
         val scroll = ScrollView(this).apply { addView(logView) }
-        root.addView(
-            scroll,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        )
+        root.addView(scroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         setContentView(root)
     }
+
+    private fun weightParams() = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
 
     private fun startServer() {
         val port = portInput.text.toString().toIntOrNull()

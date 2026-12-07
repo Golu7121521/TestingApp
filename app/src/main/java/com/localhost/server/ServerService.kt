@@ -40,7 +40,7 @@ class ServerService : Service() {
             ServerState.addLog("Server is already running")
             return
         }
-        val server = LocalServer(port) { ServerState.addLog(it) }
+        val server = LocalServer(port, wwwDirOf(this)) { ServerState.addLog(it) }
         try {
             server.start()
             ServerState.server = server
