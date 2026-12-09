@@ -41,7 +41,7 @@
                 android:inputType="text"
                 android:imeOptions="actionSearch"
                 android:singleLine="true"
-                android:background="#272727"
+                android:background="@drawable/search_bg"
                 android:paddingStart="12dp"
                 android:paddingEnd="12dp" />
 

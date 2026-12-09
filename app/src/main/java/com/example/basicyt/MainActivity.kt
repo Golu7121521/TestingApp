@@ -13,6 +13,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -78,13 +79,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    /**
-     * PO token note:
-     * The YouTube web player runs its own BotGuard/attestation JavaScript inside
-     * this WebView and generates the PO token itself, the same idea NewPipe uses.
-     * So we only need a real JS-enabled WebView with persistent cookies and a
-     * normal web user agent. No manual token extraction code is needed here.
-     */
     @SuppressLint("SetJavaScriptEnabled")
     private fun setupWebView() {
         val webView = binding.webView
@@ -107,6 +101,19 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+
+            // Block ad network requests before they load
+            override fun shouldInterceptRequest(
+                view: WebView?,
+                request: WebResourceRequest?
+            ): WebResourceResponse? {
+                return if (AdBlocker.isBlocked(request?.url?.host)) {
+                    AdBlocker.emptyResponse()
+                } else {
+                    null
+                }
+            }
+
             override fun shouldOverrideUrlLoading(
                 view: WebView?,
                 request: WebResourceRequest?
@@ -128,6 +135,8 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 binding.progress.visibility = View.GONE
+                // Hide ad containers on the page
+                view?.evaluateJavascript(AdBlocker.cosmeticScript(), null)
             }
         }
 
