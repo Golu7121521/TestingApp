@@ -4,18 +4,18 @@ plugins {
 }
 
 android {
-    namespace = "com.localhost.server"
+    namespace = "com.example.basicyt"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.localhost.server"
-        minSdk = 26
+        applicationId = "com.example.basicyt"
+        minSdk = 24
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
 
-    // Build only the arm64-v8a APK (no universal APK).
+    // Only build the arm64-v8a APK, no universal APK
     splits {
         abi {
             isEnable = true
@@ -28,7 +28,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Debug-signed so the APK installs directly without extra secrets.
+            // Signed with the debug key so the APK can be installed directly
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -41,4 +41,14 @@ android {
     kotlinOptions {
         jvmTarget = "17"
     }
+
+    buildFeatures {
+        viewBinding = true
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
 }

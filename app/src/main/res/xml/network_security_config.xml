@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<network-security-config>
-    <!-- Allow plain HTTP so the in-app API tester can reach the local server on localhost. -->
-    <base-config cleartextTrafficPermitted="true" />
-</network-security-config>

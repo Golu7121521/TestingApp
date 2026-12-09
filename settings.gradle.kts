@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LocalHostServer"
+rootProject.name = "BasicYouTube"
 include(":app")
