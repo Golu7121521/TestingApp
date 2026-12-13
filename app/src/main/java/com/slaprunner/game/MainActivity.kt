@@ -225,9 +225,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         }
 
         val hint = TextView(this).apply {
-            text = "Swipe LEFT / RIGHT to switch lanes
-Swipe UP to jump over barriers
-Run near people to SLAP them!"
+            text = "Swipe LEFT / RIGHT to switch lanes\nSwipe UP to jump over barriers\nRun near people to SLAP them!"
             textSize = 14f
             setTextColor(Color.parseColor("#E0E0E0"))
             gravity = Gravity.CENTER
