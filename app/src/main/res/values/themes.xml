@@ -2,6 +2,6 @@
     <style name="Theme.SlapRunner3D" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowFullscreen">true</item>
         <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowBackground">#11131A</item>
+        <item name="android:windowBackground">#2EC4D5</item>
     </style>
 </resources>

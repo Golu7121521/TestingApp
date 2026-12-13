@@ -25,9 +25,9 @@ enum class GameState {
 }
 
 interface GameEventListener {
-    fun onHudUpdate(score: Int, slaps: Int, chasers: Int, combo: Int)
-    fun onSlapPopup(text: String)
-    fun onGameOver(score: Int, slaps: Int, chasers: Int)
+    fun onHudUpdate(level: Int, progress: Float, coins: Int, power: Float, slaps: Int, chasers: Int)
+    fun onSlapPopup(badgeText: String, plusText: String)
+    fun onGameOver(score: Int, slaps: Int, coins: Int, level: Int)
     fun onBeatdownStarted()
     fun onVibrate(ms: Long)
 }
@@ -63,25 +63,26 @@ class GameRenderer(
     private var lastTimeNs = System.nanoTime()
     private var animTime = 0f
 
-    // Player state
-    private val lanes = floatArrayOf(-2.4f, 0f, 2.4f)
-    private var currentLane = 1
+    // Player state (smooth horizontal drag + jump)
+    private var targetPlayerX = 0f
     private var playerX = 0f
     private var playerY = 0f
     private var playerVelY = 0f
     private var isJumping = false
-    private var runSpeed = 14f
+    private var runSpeed = 14.5f
     private var slapAnimTimer = 0f
-    private var slapSide = 1f // 1 = right arm, -1 = left arm
+    private var slapSide = 1f
     private var cameraShake = 0f
 
-    // Stats
-    private var distanceScore = 0f
-    private var bonusScore = 0
+    // Stats & Level progress
+    private var level = 1
+    private var levelDistance = 0f
+    private val levelLength = 260f
+    private var totalCoins = 0
     private var slapsCount = 0
-    private var combo = 1
-    private var comboTimer = 0f
+    private var slapPower = 0.25f // 0..1 vertical bar on left
     private var hudSyncTimer = 0f
+    private var dustTimer = 0f
 
     // Beatdown sequence
     private var beatdownTimer = 0f
@@ -91,12 +92,10 @@ class GameRenderer(
     data class Npc(
         var x: Float,
         var z: Float,
-        var lane: Int,
         var isTalking: Boolean,
-        var faceAngle: Float,
-        var shirtR: Float,
-        var shirtG: Float,
-        var shirtB: Float,
+        var r: Float,
+        var g: Float,
+        var b: Float,
         var slapped: Boolean = false,
         var spinTimer: Float = 0f,
         var walkPhase: Float = Random.nextFloat() * 6.28f
@@ -107,18 +106,17 @@ class GameRenderer(
         var z: Float,
         var offsetX: Float,
         var offsetZ: Float,
-        var shirtR: Float,
-        var shirtG: Float,
-        var shirtB: Float,
+        var r: Float,
+        var g: Float,
+        var b: Float,
         var phase: Float,
         var beatAngle: Float = 0f
     )
 
     data class Obstacle(
-        var lane: Int,
         var x: Float,
         var z: Float,
-        var type: Int // 0 = barrier (jumpable), 1 = crate (tall), 2 = cone (jumpable)
+        var type: Int // 0 = red cone/bump (jumpable), 1 = red barrier (jumpable), 2 = tall crate (dodge)
     )
 
     data class Coin(
@@ -147,21 +145,17 @@ class GameRenderer(
     private val coins = mutableListOf<Coin>()
     private val particles = mutableListOf<Particle>()
 
-    private var roadOffset = 0f
+    private var pierOffset = 0f
     private var spawnNpcTimer = 0f
     private var spawnObstacleTimer = 0f
     private var spawnCoinTimer = 0f
 
-    // Input queue (thread-safe)
-    @Volatile private var pendingLaneDelta = 0
     @Volatile private var pendingJump = false
 
-    fun moveLeft() {
-        if (state == GameState.PLAYING) pendingLaneDelta -= 1
-    }
-
-    fun moveRight() {
-        if (state == GameState.PLAYING) pendingLaneDelta += 1
+    fun dragHorizontal(deltaNormalized: Float) {
+        if (state == GameState.PLAYING) {
+            targetPlayerX = (targetPlayerX + deltaNormalized * 6.4f).coerceIn(-3.1f, 3.1f)
+        }
     }
 
     fun jump() {
@@ -170,22 +164,21 @@ class GameRenderer(
 
     fun startNewGame() {
         synchronized(this) {
-            currentLane = 1
+            targetPlayerX = 0f
             playerX = 0f
             playerY = 0f
             playerVelY = 0f
             isJumping = false
-            runSpeed = 14f
+            runSpeed = 14.5f
             slapAnimTimer = 0f
             cameraShake = 0f
-            distanceScore = 0f
-            bonusScore = 0
+            level = 1
+            levelDistance = 0f
+            totalCoins = 0
             slapsCount = 0
-            combo = 1
-            comboTimer = 0f
+            slapPower = 0.25f
             beatdownTimer = 0f
             punchSoundTimer = 0f
-            pendingLaneDelta = 0
             pendingJump = false
 
             npcs.clear()
@@ -194,16 +187,15 @@ class GameRenderer(
             coins.clear()
             particles.clear()
 
-            // Pre-populate road ahead
             for (i in 1..6) {
-                spawnNpcGroup(-18f - i * 11f)
+                spawnNpcLine(-16f - i * 11f)
             }
             for (i in 1..4) {
-                spawnObstacleAt(-28f - i * 16f)
+                spawnObstacleAt(-28f - i * 17f)
             }
 
             state = GameState.PLAYING
-            listener.onHudUpdate(0, 0, 0, 1)
+            listener.onHudUpdate(level, 0f, totalCoins, slapPower, slapsCount, 0)
         }
     }
 
@@ -227,12 +219,14 @@ class GameRenderer(
             coins.clear()
             particles.clear()
             playerX = 0f
+            targetPlayerX = 0f
             playerY = 0f
         }
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.53f, 0.78f, 0.96f, 1.0f) // Bright sky blue
+        // Bright tropical turquoise sky/horizon matching pier water aesthetic
+        GLES20.glClearColor(0.55f, 0.87f, 0.98f, 1.0f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
 
@@ -244,7 +238,7 @@ class GameRenderer(
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES20.glViewport(0, 0, width, height)
         val ratio = width.toFloat() / max(1, height).toFloat()
-        Matrix.perspectiveM(projMatrix, 0, 55f, ratio, 0.5f, 140f)
+        Matrix.perspectiveM(projMatrix, 0, 52f, ratio, 0.5f, 150f)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -263,13 +257,13 @@ class GameRenderer(
         animTime += dt
 
         if (state == GameState.MENU) {
-            roadOffset = (roadOffset + 8f * dt) % 10f
+            pierOffset = (pierOffset + 8f * dt) % 10f
             return
         }
 
         if (state == GameState.PAUSED) return
 
-        // Update particles always
+        // Update particles
         val pIter = particles.iterator()
         while (pIter.hasNext()) {
             val p = pIter.next()
@@ -277,61 +271,54 @@ class GameRenderer(
             if (p.life <= 0f) {
                 pIter.remove()
             } else {
-                p.vy -= 18f * dt
+                p.vy -= 14f * dt
                 p.x += p.vx * dt
                 p.y += p.vy * dt
                 p.z += p.vz * dt
-                if (p.y < 0.05f) {
-                    p.y = 0.05f
-                    p.vy *= -0.4f
+                if (p.y < 0.06f) {
+                    p.y = 0.06f
+                    p.vy *= -0.3f
                 }
             }
         }
 
         if (cameraShake > 0f) {
-            cameraShake = max(0f, cameraShake - dt * 2.5f)
+            cameraShake = max(0f, cameraShake - dt * 2.6f)
         }
 
         if (state == GameState.BEATDOWN) {
             beatdownTimer += dt
             punchSoundTimer -= dt
-            if (punchSoundTimer <= 0f && beatdownTimer > 0.45f) {
-                punchSoundTimer = 0.24f
+            if (punchSoundTimer <= 0f && beatdownTimer > 0.4f) {
+                punchSoundTimer = 0.22f
                 sound.playPunch()
-                cameraShake = 0.22f
+                cameraShake = 0.24f
                 listener.onVibrate(35)
                 spawnParticles(playerX, 0.5f, 0f, 1f, 0.85f, 0.2f, 6)
             }
 
-            // Chasers swarm around the fallen player and jump/slam on them
-            val total = max(1, chasers.size)
             for (i in chasers.indices) {
                 val c = chasers[i]
-                val angle = c.beatAngle + beatdownTimer * 0.8f
-                val radius = 1.15f + (i % 3) * 0.45f
-                val targetX = playerX + cos(angle) * radius
-                val targetZ = 0f + sin(angle) * radius
-                c.x += (targetX - c.x) * min(1f, dt * 6f)
-                c.z += (targetZ - c.z) * min(1f, dt * 6f)
+                val angle = c.beatAngle + beatdownTimer * 0.9f
+                val radius = 1.05f + (i % 3) * 0.42f
+                val tx = playerX + cos(angle) * radius
+                val tz = sin(angle) * radius
+                c.x += (tx - c.x) * min(1f, dt * 6.5f)
+                c.z += (tz - c.z) * min(1f, dt * 6.5f)
                 c.phase += dt * 16f
             }
 
-            if (beatdownTimer >= 2.7f) {
+            if (beatdownTimer >= 2.6f) {
                 state = GameState.GAME_OVER
-                val finalScore = distanceScore.toInt() + bonusScore
-                listener.onGameOver(finalScore, slapsCount, chasers.size)
+                val finalScore = (level - 1) * 500 + levelDistance.toInt() + slapsCount * 25
+                listener.onGameOver(finalScore, slapsCount, totalCoins, level)
             }
             return
         }
 
         if (state == GameState.GAME_OVER) return
 
-        // PLAYING state
-        // Process inputs
-        if (pendingLaneDelta != 0) {
-            currentLane = (currentLane + pendingLaneDelta).coerceIn(0, 2)
-            pendingLaneDelta = 0
-        }
+        // PLAYING
         if (pendingJump) {
             pendingJump = false
             if (!isJumping) {
@@ -341,11 +328,8 @@ class GameRenderer(
             }
         }
 
-        // Smooth lane movement
-        val targetX = lanes[currentLane]
-        playerX += (targetX - playerX) * min(1f, dt * 14f)
+        playerX += (targetPlayerX - playerX) * min(1f, dt * 16f)
 
-        // Jump physics
         if (isJumping) {
             playerY += playerVelY * dt
             playerVelY -= 32f * dt
@@ -360,35 +344,60 @@ class GameRenderer(
             slapAnimTimer = max(0f, slapAnimTimer - dt)
         }
 
-        if (comboTimer > 0f) {
-            comboTimer -= dt
-            if (comboTimer <= 0f) combo = 1
+        // White running dust trail behind player (like screenshot)
+        dustTimer -= dt
+        if (dustTimer <= 0f && !isJumping) {
+            dustTimer = 0.06f
+            particles.add(
+                Particle(
+                    x = playerX + (Random.nextFloat() - 0.5f) * 0.25f,
+                    y = 0.14f,
+                    z = 0.55f,
+                    vx = (Random.nextFloat() - 0.5f) * 0.4f,
+                    vy = 0.6f,
+                    vz = runSpeed * 0.55f,
+                    r = 0.95f,
+                    g = 0.95f,
+                    b = 0.98f,
+                    life = 0.35f,
+                    size = 0.22f
+                )
+            )
         }
 
-        // Speed gradually increases
-        runSpeed = min(28f, runSpeed + dt * 0.25f)
-        roadOffset = (roadOffset + runSpeed * dt) % 10f
-        distanceScore += runSpeed * dt * 1.2f
+        // Speed & Level progression
+        runSpeed = min(26f, 14.5f + (level - 1) * 1.2f + (levelDistance / levelLength) * 3f)
+        pierOffset = (pierOffset + runSpeed * dt) % 10f
+        levelDistance += runSpeed * dt
+        if (levelDistance >= levelLength) {
+            levelDistance -= levelLength
+            level++
+            totalCoins += 50
+            sound.playCoin()
+        }
+
+        // Gradually drain slap power bar
+        slapPower = max(0.08f, slapPower - dt * 0.04f)
 
         // Spawning
         spawnNpcTimer -= dt
         if (spawnNpcTimer <= 0f) {
-            spawnNpcTimer = Random.nextFloat() * 0.7f + 0.55f
-            spawnNpcGroup(-85f)
+            spawnNpcTimer = Random.nextFloat() * 0.65f + 0.50f
+            spawnNpcLine(-82f)
         }
 
         spawnObstacleTimer -= dt
         if (spawnObstacleTimer <= 0f) {
-            spawnObstacleTimer = max(0.75f, 1.85f - (runSpeed - 14f) * 0.05f)
-            spawnObstacleAt(-90f)
+            spawnObstacleTimer = max(0.85f, 1.95f - level * 0.08f)
+            spawnObstacleAt(-88f)
         }
 
         spawnCoinTimer -= dt
         if (spawnCoinTimer <= 0f) {
-            spawnCoinTimer = Random.nextFloat() * 1.2f + 0.9f
-            val cLane = Random.nextInt(3)
+            spawnCoinTimer = Random.nextFloat() * 1.3f + 0.9f
+            val cx = (Random.nextInt(3) - 1) * 2.0f
             for (k in 0..2) {
-                coins.add(Coin(lanes[cLane], -85f - k * 2.5f))
+                coins.add(Coin(cx, -84f - k * 2.4f))
             }
         }
 
@@ -402,57 +411,48 @@ class GameRenderer(
                 n.spinTimer = max(0f, n.spinTimer - dt)
             }
 
-            // Check slap range
-            if (!n.slapped && abs(n.z - 0f) < 1.65f && abs(n.x - playerX) < 1.6f && playerY < 1.8f) {
+            if (!n.slapped && abs(n.z) < 1.65f && abs(n.x - playerX) < 1.65f && playerY < 1.8f) {
                 n.slapped = true
-                n.spinTimer = 0.45f
+                n.spinTimer = 0.42f
                 slapAnimTimer = 0.28f
                 slapSide = if (n.x >= playerX) 1f else -1f
                 slapsCount++
-                combo = min(10, combo + 1)
-                comboTimer = 3.2f
-                bonusScore += 50 * combo
-                cameraShake = 0.16f
+                val gain = if (slapPower > 0.7f) 2 else 1
+                totalCoins += gain * 10
+                slapPower = min(1f, slapPower + 0.14f)
+                cameraShake = 0.15f
 
                 sound.playSlap()
                 listener.onVibrate(25)
-                val popText = when {
-                    combo >= 5 -> "MEGA SLAP x$combo!"
-                    combo >= 3 -> "SUPER SLAP x$combo!"
-                    else -> "SLAP! +${50 * combo}"
-                }
-                listener.onSlapPopup(popText)
-                spawnParticles(n.x, 1.4f, n.z, 1f, 0.85f, 0.15f, 10)
+                listener.onSlapPopup("SLAP!", "+$gain")
+                spawnParticles(n.x, 1.35f, n.z, 1f, 0.95f, 0.85f, 10)
 
-                // Add to angry chasing crowd (cap at 24 for smooth FPS)
-                if (chasers.size < 24) {
+                if (chasers.size < 22) {
                     val idx = chasers.size
                     val row = idx / 4
                     val col = (idx % 4) - 1.5f
                     chasers.add(
                         Chaser(
                             x = n.x,
-                            z = 2.5f + row * 1.1f,
-                            offsetX = col * 0.95f + (Random.nextFloat() - 0.5f) * 0.3f,
+                            z = 2.6f + row * 1.1f,
+                            offsetX = col * 0.95f + (Random.nextFloat() - 0.5f) * 0.35f,
                             offsetZ = 3.2f + row * 1.15f + Random.nextFloat() * 0.4f,
-                            shirtR = n.shirtR,
-                            shirtG = n.shirtG,
-                            shirtB = n.shirtB,
+                            r = n.r,
+                            g = n.g,
+                            b = n.b,
                             phase = Random.nextFloat() * 6.28f,
-                            beatAngle = (idx * 2.399f) // golden angle spread
+                            beatAngle = idx * 2.399f
                         )
                     )
                 }
             }
 
-            if (n.z > 12f) {
-                npcIter.remove()
-            }
+            if (n.z > 12f) npcIter.remove()
         }
 
-        // Update chasing crowd
+        // Update chasers
         for (c in chasers) {
-            val targetCx = (playerX + c.offsetX).coerceIn(-3.5f, 3.5f)
+            val targetCx = (playerX + c.offsetX).coerceIn(-3.2f, 3.2f)
             c.x += (targetCx - c.x) * min(1f, dt * 4.5f)
             c.z += (c.offsetZ - c.z) * min(1f, dt * 3.5f)
             c.phase += dt * 14f
@@ -465,92 +465,96 @@ class GameRenderer(
             coin.z += runSpeed * dt
             if (!coin.collected && abs(coin.z) < 1.1f && abs(coin.x - playerX) < 1.1f && playerY < 1.8f) {
                 coin.collected = true
-                bonusScore += 25
+                totalCoins += 5
                 sound.playCoin()
-                spawnParticles(coin.x, 1.0f, 0f, 1f, 0.9f, 0.1f, 6)
+                spawnParticles(coin.x, 1.0f, 0f, 1f, 0.88f, 0.15f, 5)
             }
-            if (coin.z > 10f || coin.collected) {
-                coinIter.remove()
-            }
+            if (coin.z > 10f || coin.collected) coinIter.remove()
         }
 
-        // Update obstacles & collision
+        // Update obstacles
         val obsIter = obstacles.iterator()
         while (obsIter.hasNext()) {
             val o = obsIter.next()
             o.z += runSpeed * dt
-
-            val hitZ = abs(o.z) < 0.95f
-            val hitX = abs(o.x - playerX) < 1.05f
-            val jumpClear = (o.type == 0 || o.type == 2) && playerY > 1.15f
+            val hitZ = abs(o.z) < 0.92f
+            val hitX = abs(o.x - playerX) < 1.0f
+            val jumpClear = (o.type == 0 || o.type == 1) && playerY > 1.1f
 
             if (hitZ && hitX && !jumpClear) {
                 triggerBeatdown()
                 return
             }
-
-            if (o.z > 12f) {
-                obsIter.remove()
-            }
+            if (o.z > 12f) obsIter.remove()
         }
 
-        // Sync HUD every ~100ms
         hudSyncTimer += dt
-        if (hudSyncTimer >= 0.1f) {
+        if (hudSyncTimer >= 0.09f) {
             hudSyncTimer = 0f
-            listener.onHudUpdate(distanceScore.toInt() + bonusScore, slapsCount, chasers.size, combo)
+            listener.onHudUpdate(level, levelDistance / levelLength, totalCoins, slapPower, slapsCount, chasers.size)
         }
     }
 
     private fun triggerBeatdown() {
         state = GameState.BEATDOWN
         beatdownTimer = 0f
-        punchSoundTimer = 0.45f
+        punchSoundTimer = 0.4f
         cameraShake = 0.45f
         sound.playCrash()
         listener.onVibrate(120)
         listener.onBeatdownStarted()
-        spawnParticles(playerX, 0.8f, 0f, 0.95f, 0.2f, 0.2f, 16)
+        spawnParticles(playerX, 0.8f, 0f, 0.95f, 0.2f, 0.2f, 14)
 
-        // Ensure at least 4 angry people jump in even if player crashed early
-        while (chasers.size < 4) {
+        while (chasers.size < 5) {
             val idx = chasers.size
             chasers.add(
                 Chaser(
-                    x = playerX + (idx - 1.5f) * 1.4f,
-                    z = 5.5f + idx * 0.6f,
+                    x = playerX + (idx - 2f) * 1.2f,
+                    z = 5.2f + idx * 0.5f,
                     offsetX = 0f,
                     offsetZ = 3f,
-                    shirtR = 0.25f + Random.nextFloat() * 0.6f,
-                    shirtG = 0.25f + Random.nextFloat() * 0.6f,
-                    shirtB = 0.25f + Random.nextFloat() * 0.6f,
+                    r = 0.98f,
+                    g = 0.78f,
+                    b = 0.12f,
                     phase = Random.nextFloat() * 6.28f,
-                    beatAngle = idx * 1.57f
+                    beatAngle = idx * 1.25f
                 )
             )
         }
     }
 
-    private fun spawnNpcGroup(zPos: Float) {
-        val lane = Random.nextInt(3)
-        val talkingPair = Random.nextFloat() < 0.55f
-        val r1 = 0.2f + Random.nextFloat() * 0.7f
-        val g1 = 0.2f + Random.nextFloat() * 0.7f
-        val b1 = 0.2f + Random.nextFloat() * 0.7f
-
-        if (talkingPair) {
-            val baseX = lanes[lane]
-            npcs.add(Npc(baseX - 0.35f, zPos, lane, true, 90f, r1, g1, b1))
-            npcs.add(Npc(baseX + 0.35f, zPos, lane, true, -90f, b1, r1, g1))
-        } else {
-            npcs.add(Npc(lanes[lane], zPos, lane, false, 0f, r1, g1, b1))
+    private fun spawnNpcLine(zPos: Float) {
+        val baseX = (Random.nextInt(5) - 2) * 1.25f
+        val style = Random.nextInt(3)
+        when (style) {
+            0 -> { // Yellow walking line (like screenshot)
+                val count = Random.nextInt(2, 5)
+                for (i in 0 until count) {
+                    val x = (baseX + (i % 2) * 0.35f).coerceIn(-2.8f, 2.8f)
+                    npcs.add(Npc(x, zPos - i * 1.9f, false, 0.98f, 0.76f, 0.12f))
+                }
+            }
+            1 -> { // Talking pair (purple & yellow)
+                val x1 = (baseX - 0.38f).coerceIn(-2.8f, 2.8f)
+                val x2 = (baseX + 0.38f).coerceIn(-2.8f, 2.8f)
+                npcs.add(Npc(x1, zPos, true, 0.85f, 0.36f, 0.92f))
+                npcs.add(Npc(x2, zPos, true, 0.98f, 0.76f, 0.12f))
+            }
+            else -> { // Single purple/yellow runner
+                val purple = Random.nextBoolean()
+                if (purple) {
+                    npcs.add(Npc(baseX, zPos, false, 0.85f, 0.36f, 0.92f))
+                } else {
+                    npcs.add(Npc(baseX, zPos, false, 0.98f, 0.76f, 0.12f))
+                }
+            }
         }
     }
 
     private fun spawnObstacleAt(zPos: Float) {
-        val lane = Random.nextInt(3)
+        val x = (Random.nextInt(3) - 1) * 2.1f
         val type = Random.nextInt(3)
-        obstacles.add(Obstacle(lane, lanes[lane], zPos, type))
+        obstacles.add(Obstacle(x, zPos, type))
     }
 
     private fun spawnParticles(x: Float, y: Float, z: Float, r: Float, g: Float, b: Float, count: Int) {
@@ -561,12 +565,12 @@ class GameRenderer(
                     y = y,
                     z = z,
                     vx = (Random.nextFloat() - 0.5f) * 7f,
-                    vy = Random.nextFloat() * 6f + 2f,
+                    vy = Random.nextFloat() * 5.5f + 1.8f,
                     vz = (Random.nextFloat() - 0.5f) * 7f,
                     r = r,
                     g = g,
                     b = b,
-                    life = 0.45f + Random.nextFloat() * 0.3f,
+                    life = 0.42f + Random.nextFloat() * 0.25f,
                     size = 0.14f + Random.nextFloat() * 0.12f
                 )
             )
@@ -577,38 +581,35 @@ class GameRenderer(
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
         GLES20.glUseProgram(program)
 
-        // Camera setup
         val shakeX = if (cameraShake > 0f) (Random.nextFloat() - 0.5f) * cameraShake else 0f
         val shakeY = if (cameraShake > 0f) (Random.nextFloat() - 0.5f) * cameraShake else 0f
 
         when (state) {
             GameState.MENU -> {
-                Matrix.setLookAtM(viewMatrix, 0, 2.8f, 3.6f, 6.2f, 0f, 1.2f, -4f, 0f, 1f, 0f)
+                Matrix.setLookAtM(viewMatrix, 0, 2.5f, 5.2f, 7.2f, 0f, 1.0f, -6f, 0f, 1f, 0f)
             }
             GameState.BEATDOWN, GameState.GAME_OVER -> {
-                val orbit = beatdownTimer * 0.7f
-                val camX = playerX + sin(orbit) * 5.8f + shakeX
-                val camZ = cos(orbit) * 5.8f
-                Matrix.setLookAtM(viewMatrix, 0, camX, 4.2f + shakeY, camZ, playerX, 0.7f, 0f, 0f, 1f, 0f)
+                val orbit = beatdownTimer * 0.75f
+                val camX = playerX + sin(orbit) * 5.6f + shakeX
+                val camZ = cos(orbit) * 5.6f
+                Matrix.setLookAtM(viewMatrix, 0, camX, 4.6f + shakeY, camZ, playerX, 0.7f, 0f, 0f, 1f, 0f)
             }
             else -> {
-                val camX = playerX * 0.55f + shakeX
-                Matrix.setLookAtM(viewMatrix, 0, camX, 4.8f + shakeY, 8.2f, playerX * 0.45f, 1.3f, -10f, 0f, 1f, 0f)
+                // High-angle camera over the pier just like the screenshot
+                val camX = playerX * 0.4f + shakeX
+                Matrix.setLookAtM(viewMatrix, 0, camX, 6.8f + shakeY, 8.6f, playerX * 0.35f, 0.8f, -10f, 0f, 1f, 0f)
             }
         }
 
         Matrix.multiplyMM(vpMatrix, 0, projMatrix, 0, viewMatrix, 0)
+        GLES20.glUniform3f(lightDirHandle, 0.35f, 0.90f, 0.28f)
 
-        // Directional light
-        GLES20.glUniform3f(lightDirHandle, 0.45f, 0.85f, 0.35f)
-
-        // Bind cube buffers once
         GLES20.glEnableVertexAttribArray(posHandle)
         GLES20.glVertexAttribPointer(posHandle, 3, GLES20.GL_FLOAT, false, 0, cubeVertexBuffer)
         GLES20.glEnableVertexAttribArray(normHandle)
         GLES20.glVertexAttribPointer(normHandle, 3, GLES20.GL_FLOAT, false, 0, cubeNormalBuffer)
 
-        drawEnvironment()
+        drawPierAndWater()
         drawCoins()
         drawObstacles()
         drawNpcs()
@@ -620,40 +621,45 @@ class GameRenderer(
         GLES20.glDisableVertexAttribArray(normHandle)
     }
 
-    private fun drawEnvironment() {
-        // Main road
-        drawBox(0f, -0.1f, -45f, 8.4f, 0.2f, 130f, 0.22f, 0.24f, 0.28f)
-        // Sidewalks
-        drawBox(-5.4f, 0.05f, -45f, 2.4f, 0.3f, 130f, 0.58f, 0.60f, 0.63f)
-        drawBox(5.4f, 0.05f, -45f, 2.4f, 0.3f, 130f, 0.58f, 0.60f, 0.63f)
-        // Grass beyond sidewalks
-        drawBox(-18f, -0.15f, -45f, 24f, 0.1f, 130f, 0.28f, 0.62f, 0.29f)
-        drawBox(18f, -0.15f, -45f, 24f, 0.1f, 130f, 0.28f, 0.62f, 0.29f)
+    private fun drawPierAndWater() {
+        // Turquoise ocean water plane below the pier
+        drawBox(0f, -1.35f, -50f, 90f, 0.2f, 160f, 0.18f, 0.82f, 0.88f)
 
-        // Dashed lane dividers & simple low-poly buildings
-        for (i in -1..11) {
-            val z = -i * 10f + roadOffset
-            drawBox(-1.2f, 0.02f, z, 0.16f, 0.02f, 3.8f, 0.95f, 0.95f, 0.95f)
-            drawBox(1.2f, 0.02f, z, 0.16f, 0.02f, 3.8f, 0.95f, 0.95f, 0.95f)
+        // Elevated Lavender/Purple Pier Walkway (exact color from screenshot)
+        drawBox(0f, -0.15f, -50f, 7.6f, 0.3f, 150f, 0.84f, 0.77f, 0.94f)
 
-            // Low-poly roadside buildings (alternating heights & muted colors)
-            val hLeft = 5f + ((i + 3) % 4) * 2.5f
-            val hRight = 6f + ((i + 1) % 3) * 3.0f
-            drawBox(-9.5f, hLeft / 2f, z, 4.2f, hLeft, 6.5f, 0.72f, 0.75f, 0.80f)
-            drawBox(9.5f, hRight / 2f, z, 4.2f, hRight, 6.5f, 0.78f, 0.74f, 0.70f)
+        // Dark grey side borders / curbs along the pier
+        drawBox(-4.0f, 0.08f, -50f, 0.45f, 0.45f, 150f, 0.26f, 0.28f, 0.32f)
+        drawBox(4.0f, 0.08f, -50f, 0.45f, 0.45f, 150f, 0.26f, 0.28f, 0.32f)
+
+        // Subtle horizontal tile lines on pier + wooden side docks & boats in water
+        for (i in -1..12) {
+            val z = -i * 10f + pierOffset
+            drawBox(0f, 0.01f, z, 7.5f, 0.01f, 0.12f, 0.76f, 0.69f, 0.87f)
+
+            // Occasional wooden dock on the right water side
+            if ((i + 10) % 4 == 0) {
+                drawBox(9.5f, -0.6f, z, 9.5f, 0.22f, 2.2f, 0.62f, 0.44f, 0.26f)
+                drawBox(6.8f, -1.0f, z, 0.35f, 1.0f, 0.35f, 0.48f, 0.32f, 0.18f)
+                drawBox(11.2f, -1.0f, z, 0.35f, 1.0f, 0.35f, 0.48f, 0.32f, 0.18f)
+            }
+            // Occasional simple boat on the left water side
+            if ((i + 10) % 5 == 0) {
+                drawBox(-10.5f, -0.85f, z, 3.2f, 0.9f, 5.2f, 0.86f, 0.86f, 0.88f)
+                drawBox(-10.5f, -0.2f, z - 0.5f, 1.8f, 1.0f, 2.0f, 0.95f, 0.95f, 0.98f)
+            }
         }
     }
 
     private fun drawPlayer() {
         val isDown = (state == GameState.BEATDOWN || state == GameState.GAME_OVER)
         if (isDown) {
-            // Fallen red body structure on the road
-            drawBox(playerX, 0.22f, 0f, 0.75f, 0.35f, 1.15f, 0.92f, 0.14f, 0.14f) // torso
-            drawBox(playerX, 0.28f, -0.78f, 0.45f, 0.45f, 0.45f, 0.98f, 0.22f, 0.22f) // head
-            drawBox(playerX - 0.55f, 0.2f, -0.1f, 0.5f, 0.22f, 0.22f, 0.85f, 0.12f, 0.12f) // left arm
-            drawBox(playerX + 0.55f, 0.2f, 0.1f, 0.5f, 0.22f, 0.22f, 0.85f, 0.12f, 0.12f) // right arm
-            drawBox(playerX - 0.22f, 0.2f, 0.85f, 0.24f, 0.24f, 0.75f, 0.72f, 0.08f, 0.08f) // legs
-            drawBox(playerX + 0.22f, 0.2f, 0.85f, 0.24f, 0.24f, 0.75f, 0.72f, 0.08f, 0.08f)
+            drawBox(playerX, 0.22f, 0f, 0.72f, 0.35f, 1.1f, 0.92f, 0.14f, 0.14f)
+            drawBox(playerX, 0.28f, -0.75f, 0.44f, 0.44f, 0.44f, 0.96f, 0.18f, 0.18f)
+            drawBox(playerX - 0.55f, 0.2f, -0.1f, 0.5f, 0.22f, 0.22f, 0.98f, 0.98f, 0.98f)
+            drawBox(playerX + 0.55f, 0.2f, 0.1f, 0.5f, 0.22f, 0.22f, 0.98f, 0.98f, 0.98f)
+            drawBox(playerX - 0.2f, 0.2f, 0.82f, 0.24f, 0.24f, 0.72f, 0.78f, 0.10f, 0.10f)
+            drawBox(playerX + 0.2f, 0.2f, 0.82f, 0.24f, 0.24f, 0.72f, 0.78f, 0.10f, 0.10f)
             return
         }
 
@@ -663,25 +669,26 @@ class GameRenderer(
         val bob = if (isJumping) 0f else abs(cos(runCycle)) * 0.12f
         val baseY = playerY + bob
 
-        // Red body structure character
-        // Head
-        drawBox(playerX, baseY + 1.85f, 0f, 0.48f, 0.48f, 0.48f, 0.98f, 0.18f, 0.18f)
-        // Torso
-        drawBox(playerX, baseY + 1.15f, 0f, 0.68f, 0.85f, 0.42f, 0.88f, 0.10f, 0.10f)
+        // Red body structure with white slapping hands (matching image)
+        drawBox(playerX, baseY + 1.82f, 0f, 0.46f, 0.46f, 0.46f, 0.96f, 0.16f, 0.16f) // Head
+        drawBox(playerX, baseY + 1.14f, 0f, 0.62f, 0.82f, 0.38f, 0.88f, 0.12f, 0.12f) // Torso
 
-        // Arms (with wide slap swing when slapping!)
         val slapBoost = if (slapAnimTimer > 0f) sin((slapAnimTimer / 0.28f) * PI).toFloat() else 0f
-        val rightArmX = playerX + 0.48f + (if (slapSide > 0f) slapBoost * 0.75f else 0f)
-        val rightArmZ = -armSwing * 0.4f - (if (slapSide > 0f) slapBoost * 0.5f else 0f)
-        val leftArmX = playerX - 0.48f - (if (slapSide < 0f) slapBoost * 0.75f else 0f)
-        val leftArmZ = armSwing * 0.4f - (if (slapSide < 0f) slapBoost * 0.5f else 0f)
+        val rArmX = playerX + 0.44f + (if (slapSide > 0f) slapBoost * 0.85f else 0f)
+        val rArmZ = -armSwing * 0.4f - (if (slapSide > 0f) slapBoost * 0.5f else 0f)
+        val lArmX = playerX - 0.44f - (if (slapSide < 0f) slapBoost * 0.85f else 0f)
+        val lArmZ = armSwing * 0.4f - (if (slapSide < 0f) slapBoost * 0.5f else 0f)
 
-        drawBox(rightArmX, baseY + 1.18f, rightArmZ, 0.22f, 0.68f, 0.22f, 0.95f, 0.22f, 0.22f)
-        drawBox(leftArmX, baseY + 1.18f, leftArmZ, 0.22f, 0.68f, 0.22f, 0.95f, 0.22f, 0.22f)
+        // Arms
+        drawBox(rArmX, baseY + 1.18f, rArmZ, 0.20f, 0.58f, 0.20f, 0.92f, 0.16f, 0.16f)
+        drawBox(lArmX, baseY + 1.18f, lArmZ, 0.20f, 0.58f, 0.20f, 0.92f, 0.16f, 0.16f)
+        // White slapping gloves/hands
+        drawBox(rArmX + (if (slapSide > 0f) slapBoost * 0.2f else 0f), baseY + 0.86f, rArmZ - 0.08f, 0.28f, 0.26f, 0.28f, 0.98f, 0.98f, 0.98f)
+        drawBox(lArmX - (if (slapSide < 0f) slapBoost * 0.2f else 0f), baseY + 0.86f, lArmZ - 0.08f, 0.28f, 0.26f, 0.28f, 0.98f, 0.98f, 0.98f)
 
         // Legs
-        drawBox(playerX - 0.19f, baseY + 0.40f, legSwing * 0.45f, 0.25f, 0.72f, 0.25f, 0.70f, 0.08f, 0.08f)
-        drawBox(playerX + 0.19f, baseY + 0.40f, -legSwing * 0.45f, 0.25f, 0.72f, 0.25f, 0.70f, 0.08f, 0.08f)
+        drawBox(playerX - 0.17f, baseY + 0.38f, legSwing * 0.45f, 0.23f, 0.70f, 0.23f, 0.78f, 0.10f, 0.10f)
+        drawBox(playerX + 0.17f, baseY + 0.38f, -legSwing * 0.45f, 0.23f, 0.70f, 0.23f, 0.78f, 0.10f, 0.10f)
     }
 
     private fun drawNpcs() {
@@ -689,21 +696,18 @@ class GameRenderer(
             if (n.slapped && n.spinTimer <= 0f) continue
             val bob = abs(sin(n.walkPhase)) * 0.08f
             val spinOffset = if (n.spinTimer > 0f) sin(n.spinTimer * 35f) * 0.35f else 0f
-            val r = if (n.slapped) 1.0f else n.shirtR
-            val g = if (n.slapped) 0.35f else n.shirtG
-            val b = if (n.slapped) 0.15f else n.shirtB
+            val r = n.r
+            val g = n.g
+            val b = n.b
 
-            // Head
-            drawBox(n.x + spinOffset, 1.72f + bob, n.z, 0.42f, 0.42f, 0.42f, 0.94f, 0.78f, 0.64f)
-            // Shirt/Torso
-            drawBox(n.x, 1.08f + bob, n.z, 0.58f, 0.78f, 0.36f, r, g, b)
-            // Arms (raised slightly if talking)
+            // Full solid-color stickman/low-poly look (yellow / purple like screenshot)
+            drawBox(n.x + spinOffset, 1.72f + bob, n.z, 0.42f, 0.42f, 0.42f, r, g, b)
+            drawBox(n.x, 1.08f + bob, n.z, 0.54f, 0.78f, 0.34f, r * 0.95f, g * 0.95f, b * 0.95f)
             val talkLift = if (n.isTalking) sin(n.walkPhase * 2f) * 0.18f else 0f
-            drawBox(n.x - 0.38f, 1.08f + bob + talkLift, n.z, 0.18f, 0.6f, 0.18f, r * 0.9f, g * 0.9f, b * 0.9f)
-            drawBox(n.x + 0.38f, 1.08f + bob - talkLift, n.z, 0.18f, 0.6f, 0.18f, r * 0.9f, g * 0.9f, b * 0.9f)
-            // Pants/Legs
-            drawBox(n.x - 0.15f, 0.36f, n.z, 0.21f, 0.68f, 0.21f, 0.22f, 0.26f, 0.36f)
-            drawBox(n.x + 0.15f, 0.36f, n.z, 0.21f, 0.68f, 0.21f, 0.22f, 0.26f, 0.36f)
+            drawBox(n.x - 0.36f, 1.08f + bob + talkLift, n.z, 0.17f, 0.60f, 0.17f, r, g, b)
+            drawBox(n.x + 0.36f, 1.08f + bob - talkLift, n.z, 0.17f, 0.60f, 0.17f, r, g, b)
+            drawBox(n.x - 0.14f, 0.36f, n.z, 0.20f, 0.68f, 0.20f, r * 0.88f, g * 0.88f, b * 0.88f)
+            drawBox(n.x + 0.14f, 0.36f, n.z, 0.20f, 0.68f, 0.20f, r * 0.88f, g * 0.88f, b * 0.88f)
         }
     }
 
@@ -711,36 +715,33 @@ class GameRenderer(
         val beating = (state == GameState.BEATDOWN || state == GameState.GAME_OVER)
         for (c in chasers) {
             val jump = if (beating) abs(sin(c.phase)) * 0.65f else abs(sin(c.phase)) * 0.14f
-            val armRaise = if (beating) 0.35f + sin(c.phase * 1.5f) * 0.35f else 0.32f
+            val armRaise = if (beating) 0.35f + sin(c.phase * 1.5f) * 0.35f else 0.34f
 
-            // Angry red-tinted head
-            drawBox(c.x, 1.72f + jump, c.z, 0.42f, 0.42f, 0.42f, 0.96f, 0.42f, 0.36f)
-            // Torso
-            drawBox(c.x, 1.08f + jump, c.z, 0.58f, 0.78f, 0.36f, c.shirtR, c.shirtG, c.shirtB)
-            // Raised angry arms
-            drawBox(c.x - 0.40f, 1.25f + jump + armRaise, c.z - 0.15f, 0.18f, 0.62f, 0.18f, c.shirtR, c.shirtG, c.shirtB)
-            drawBox(c.x + 0.40f, 1.25f + jump - (if (beating) armRaise * 0.5f else -armRaise), c.z - 0.15f, 0.18f, 0.62f, 0.18f, c.shirtR, c.shirtG, c.shirtB)
-            // Legs
+            drawBox(c.x, 1.72f + jump, c.z, 0.42f, 0.42f, 0.42f, c.r, c.g, c.b)
+            drawBox(c.x, 1.08f + jump, c.z, 0.54f, 0.78f, 0.34f, c.r * 0.95f, c.g * 0.95f, c.b * 0.95f)
+            // Raised angry arms chasing player
+            drawBox(c.x - 0.38f, 1.25f + jump + armRaise, c.z - 0.14f, 0.17f, 0.62f, 0.17f, c.r, c.g, c.b)
+            drawBox(c.x + 0.38f, 1.25f + jump + armRaise, c.z - 0.14f, 0.17f, 0.62f, 0.17f, c.r, c.g, c.b)
             val legMove = sin(c.phase) * 0.35f
-            drawBox(c.x - 0.15f, 0.36f + jump * 0.3f, c.z + legMove, 0.21f, 0.68f, 0.21f, 0.18f, 0.20f, 0.28f)
-            drawBox(c.x + 0.15f, 0.36f + jump * 0.3f, c.z - legMove, 0.21f, 0.68f, 0.21f, 0.18f, 0.20f, 0.28f)
+            drawBox(c.x - 0.14f, 0.36f + jump * 0.3f, c.z + legMove, 0.20f, 0.68f, 0.20f, c.r * 0.88f, c.g * 0.88f, c.b * 0.88f)
+            drawBox(c.x + 0.14f, 0.36f + jump * 0.3f, c.z - legMove, 0.20f, 0.68f, 0.20f, c.r * 0.88f, c.g * 0.88f, c.b * 0.88f)
         }
     }
 
     private fun drawObstacles() {
         for (o in obstacles) {
             when (o.type) {
-                0 -> { // Road barrier (jumpable)
-                    drawBox(o.x, 0.55f, o.z, 1.9f, 0.45f, 0.32f, 0.95f, 0.25f, 0.18f)
-                    drawBox(o.x - 0.75f, 0.22f, o.z, 0.22f, 0.45f, 0.35f, 0.85f, 0.85f, 0.85f)
-                    drawBox(o.x + 0.75f, 0.22f, o.z, 0.22f, 0.45f, 0.35f, 0.85f, 0.85f, 0.85f)
+                0 -> { // Red bump / cone (like top of screenshot)
+                    drawBox(o.x, 0.42f, o.z, 1.15f, 0.84f, 1.0f, 0.96f, 0.32f, 0.28f)
+                    drawBox(o.x, 0.75f, o.z, 0.65f, 0.35f, 0.65f, 0.98f, 0.44f, 0.38f)
                 }
-                1 -> { // Tall wooden crate (must dodge)
-                    drawBox(o.x, 0.95f, o.z, 1.65f, 1.9f, 1.5f, 0.66f, 0.44f, 0.22f)
+                1 -> { // Red road barrier (jumpable)
+                    drawBox(o.x, 0.55f, o.z, 1.95f, 0.45f, 0.32f, 0.95f, 0.26f, 0.22f)
+                    drawBox(o.x - 0.75f, 0.22f, o.z, 0.22f, 0.45f, 0.34f, 0.94f, 0.94f, 0.96f)
+                    drawBox(o.x + 0.75f, 0.22f, o.z, 0.22f, 0.45f, 0.34f, 0.94f, 0.94f, 0.96f)
                 }
-                else -> { // Traffic cone cluster (jumpable)
-                    drawBox(o.x, 0.42f, o.z, 0.85f, 0.85f, 0.85f, 1.0f, 0.52f, 0.08f)
-                    drawBox(o.x, 0.48f, o.z, 0.90f, 0.18f, 0.90f, 0.96f, 0.96f, 0.96f)
+                else -> { // Tall wooden crate (must dodge)
+                    drawBox(o.x, 0.92f, o.z, 1.55f, 1.85f, 1.45f, 0.72f, 0.48f, 0.24f)
                 }
             }
         }
@@ -750,7 +751,7 @@ class GameRenderer(
         val hover = sin(animTime * 6f) * 0.15f
         for (c in coins) {
             if (!c.collected) {
-                drawBox(c.x, 1.0f + hover, c.z, 0.45f, 0.45f, 0.18f, 1.0f, 0.84f, 0.12f)
+                drawBox(c.x, 1.0f + hover, c.z, 0.46f, 0.46f, 0.16f, 1.0f, 0.84f, 0.10f)
             }
         }
     }
@@ -797,7 +798,7 @@ class GameRenderer(
             varying vec3 vNormal;
             void main() {
                 float diff = max(dot(normalize(vNormal), normalize(uLightDir)), 0.0);
-                float shade = 0.48 + 0.52 * diff;
+                float shade = 0.56 + 0.44 * diff;
                 gl_FragColor = vec4(uColor.rgb * shade, uColor.a);
             }
         """.trimIndent()
@@ -827,38 +828,26 @@ class GameRenderer(
 
     private fun initCubeGeometry() {
         val v = floatArrayOf(
-            // Front (+Z)
             -0.5f, -0.5f,  0.5f,  0.5f, -0.5f,  0.5f,  0.5f,  0.5f,  0.5f,
             -0.5f, -0.5f,  0.5f,  0.5f,  0.5f,  0.5f, -0.5f,  0.5f,  0.5f,
-            // Back (-Z)
              0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f, -0.5f,  0.5f, -0.5f,
              0.5f, -0.5f, -0.5f, -0.5f,  0.5f, -0.5f,  0.5f,  0.5f, -0.5f,
-            // Left (-X)
             -0.5f, -0.5f, -0.5f, -0.5f, -0.5f,  0.5f, -0.5f,  0.5f,  0.5f,
             -0.5f, -0.5f, -0.5f, -0.5f,  0.5f,  0.5f, -0.5f,  0.5f, -0.5f,
-            // Right (+X)
              0.5f, -0.5f,  0.5f,  0.5f, -0.5f, -0.5f,  0.5f,  0.5f, -0.5f,
              0.5f, -0.5f,  0.5f,  0.5f,  0.5f, -0.5f,  0.5f,  0.5f,  0.5f,
-            // Top (+Y)
             -0.5f,  0.5f,  0.5f,  0.5f,  0.5f,  0.5f,  0.5f,  0.5f, -0.5f,
             -0.5f,  0.5f,  0.5f,  0.5f,  0.5f, -0.5f, -0.5f,  0.5f, -0.5f,
-            // Bottom (-Y)
             -0.5f, -0.5f, -0.5f,  0.5f, -0.5f, -0.5f,  0.5f, -0.5f,  0.5f,
             -0.5f, -0.5f, -0.5f,  0.5f, -0.5f,  0.5f, -0.5f, -0.5f,  0.5f
         )
 
         val n = floatArrayOf(
-            // Front
             0f,0f,1f, 0f,0f,1f, 0f,0f,1f, 0f,0f,1f, 0f,0f,1f, 0f,0f,1f,
-            // Back
             0f,0f,-1f, 0f,0f,-1f, 0f,0f,-1f, 0f,0f,-1f, 0f,0f,-1f, 0f,0f,-1f,
-            // Left
             -1f,0f,0f, -1f,0f,0f, -1f,0f,0f, -1f,0f,0f, -1f,0f,0f, -1f,0f,0f,
-            // Right
             1f,0f,0f, 1f,0f,0f, 1f,0f,0f, 1f,0f,0f, 1f,0f,0f, 1f,0f,0f,
-            // Top
             0f,1f,0f, 0f,1f,0f, 0f,1f,0f, 0f,1f,0f, 0f,1f,0f, 0f,1f,0f,
-            // Bottom
             0f,-1f,0f, 0f,-1f,0f, 0f,-1f,0f, 0f,-1f,0f, 0f,-1f,0f, 0f,-1f,0f
         )
 

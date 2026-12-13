@@ -17,14 +17,14 @@ class SoundEngine {
         if (!enabled) return
         playTone(durationMs = 110) { t, progress ->
             val noise = (Random.nextFloat() * 2f - 1f) * exp(-progress * 18.0).toFloat()
-            val punch = sin(2.0 * PI * (180.0 - 120.0 * progress) * t).toFloat() * exp(-progress * 14.0).toFloat()
+            val punch = sin(2.0 * PI * (190.0 - 120.0 * progress) * t).toFloat() * exp(-progress * 14.0).toFloat()
             (noise * 0.7f + punch * 0.5f).coerceIn(-1f, 1f)
         }
     }
 
     fun playJump() {
         if (!enabled) return
-        playTone(durationMs = 140) { t, progress ->
+        playTone(durationMs = 130) { t, progress ->
             val freq = 260.0 + 360.0 * progress
             (sin(2.0 * PI * freq * t).toFloat() * (1f - progress) * 0.45f)
         }

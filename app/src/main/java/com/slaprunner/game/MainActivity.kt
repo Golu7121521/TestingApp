@@ -9,9 +9,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
-import android.view.GestureDetector
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -28,9 +28,12 @@ class MainActivity : AppCompatActivity(), GameEventListener {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: GameRenderer
     private lateinit var sound: SoundEngine
-    private lateinit var gestureDetector: GestureDetector
 
-    // UI Overlays
+    // Touch drag tracking
+    private var lastTouchX = 0f
+    private var startTouchY = 0f
+
+    // Overlays
     private lateinit var loadingOverlay: LinearLayout
     private lateinit var loadingBar: ProgressBar
     private lateinit var loadingText: TextView
@@ -40,11 +43,13 @@ class MainActivity : AppCompatActivity(), GameEventListener {
     private lateinit var soundToggleBtn: Button
 
     private lateinit var hudOverlay: FrameLayout
-    private lateinit var scoreText: TextView
-    private lateinit var slapsText: TextView
-    private lateinit var chasersText: TextView
-    private lateinit var comboText: TextView
-    private lateinit var popupText: TextView
+    private lateinit var levelText: TextView
+    private lateinit var levelProgressBar: ProgressBar
+    private lateinit var coinsText: TextView
+    private lateinit var powerFillView: View
+    private lateinit var slapBadgeText: TextView
+    private lateinit var plusFloatText: TextView
+    private lateinit var angryEmojiText: TextView
     private lateinit var beatdownBanner: TextView
 
     private lateinit var gameOverOverlay: LinearLayout
@@ -54,6 +59,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
 
     private val handler = Handler(Looper.getMainLooper())
     private var bestScore = 0
+    private val powerBarMaxHeightPx = 360
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -66,7 +72,6 @@ class MainActivity : AppCompatActivity(), GameEventListener {
 
         val root = FrameLayout(this)
 
-        // 3D OpenGL Surface
         glView = GLSurfaceView(this).apply {
             setEGLContextClientVersion(2)
             setRenderer(renderer)
@@ -74,13 +79,29 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         }
         root.addView(glView)
 
-        setupGestureControls()
-        glView.setOnTouchListener { _, event ->
-            gestureDetector.onTouchEvent(event)
+        // Smooth drag left/right + swipe up to jump
+        glView.setOnTouchListener { v, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastTouchX = event.x
+                    startTouchY = event.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.x - lastTouchX
+                    lastTouchX = event.x
+                    if (v.width > 0) {
+                        renderer.dragHorizontal(dx / v.width.toFloat())
+                    }
+                    val dy = event.y - startTouchY
+                    if (dy < -110f) {
+                        renderer.jump()
+                        startTouchY = event.y
+                    }
+                }
+            }
             true
         }
 
-        // Build overlays
         buildHudOverlay(root)
         buildMenuOverlay(root)
         buildGameOverOverlay(root)
@@ -90,55 +111,27 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         startLoadingSequence()
     }
 
-    private fun setupGestureControls() {
-        gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(e: MotionEvent): Boolean = true
-
-            override fun onFling(
-                e1: MotionEvent?,
-                e2: MotionEvent,
-                velocityX: Float,
-                velocityY: Float
-            ): Boolean {
-                if (e1 == null) return false
-                val dx = e2.x - e1.x
-                val dy = e2.y - e1.y
-                if (abs(dx) > abs(dy)) {
-                    if (abs(dx) > 60) {
-                        if (dx > 0) renderer.moveRight() else renderer.moveLeft()
-                        return true
-                    }
-                } else {
-                    if (dy < -60) {
-                        renderer.jump()
-                        return true
-                    }
-                }
-                return false
-            }
-        })
-    }
-
     private fun buildLoadingOverlay(root: FrameLayout) {
         loadingOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#11131A"))
+            setBackgroundColor(Color.parseColor("#1AA8C2"))
             setPadding(64, 64, 64, 64)
         }
 
         val title = TextView(this).apply {
             text = "SLAP RUNNER 3D"
             textSize = 34f
-            setTextColor(Color.parseColor("#FF3B30"))
+            setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            setShadowLayer(6f, 2f, 2f, Color.parseColor("#33000000"))
         }
 
         val subtitle = TextView(this).apply {
-            text = "Slap everyone. Outrun the crowd!"
+            text = "Slap everyone on the pier. Outrun the crowd!"
             textSize = 15f
-            setTextColor(Color.parseColor("#CCCCCC"))
+            setTextColor(Color.parseColor("#E8FBFF"))
             gravity = Gravity.CENTER
             setPadding(0, 12, 0, 48)
         }
@@ -156,6 +149,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
             text = "Loading... 0%"
             textSize = 14f
             setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setPadding(0, 18, 0, 0)
         }
@@ -175,7 +169,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
                 loadingBar.progress = progress
                 loadingText.text = "Loading... $progress%"
                 if (progress < 100) {
-                    handler.postDelayed(this, 65)
+                    handler.postDelayed(this, 60)
                 } else {
                     loadingOverlay.visibility = View.GONE
                     menuOverlay.visibility = View.VISIBLE
@@ -189,7 +183,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         menuOverlay = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#9911131A"))
+            setBackgroundColor(Color.parseColor("#7711131A"))
             setPadding(64, 64, 64, 64)
             visibility = View.GONE
         }
@@ -200,6 +194,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
             setTextColor(Color.parseColor("#FF3B30"))
             typeface = Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
+            setShadowLayer(6f, 2f, 2f, Color.BLACK)
         }
 
         menuBestText = TextView(this).apply {
@@ -225,9 +220,9 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         }
 
         val hint = TextView(this).apply {
-            text = "Swipe LEFT / RIGHT to switch lanes\nSwipe UP to jump over barriers\nRun near people to SLAP them!"
+            text = "Drag LEFT / RIGHT to steer\nSwipe UP to jump over obstacles\nRun near people to SLAP them!"
             textSize = 14f
-            setTextColor(Color.parseColor("#E0E0E0"))
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
             setPadding(0, 44, 0, 0)
         }
@@ -243,83 +238,199 @@ class MainActivity : AppCompatActivity(), GameEventListener {
     private fun buildHudOverlay(root: FrameLayout) {
         hudOverlay = FrameLayout(this).apply {
             visibility = View.GONE
-            setPadding(36, 48, 36, 36)
+            setPadding(28, 44, 28, 28)
         }
 
-        val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-
-        val leftStats = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        }
-
-        scoreText = TextView(this).apply {
-            text = "SCORE: 0"
+        // Top-Left Circular Back Button
+        val backBtn = TextView(this).apply {
+            text = "←"
             textSize = 22f
             setTextColor(Color.WHITE)
             typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 2f, 2f, Color.BLACK)
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#88263238"))
+            }
+            setOnClickListener {
+                hudOverlay.visibility = View.GONE
+                menuOverlay.visibility = View.VISIBLE
+                renderer.returnToMenu()
+            }
         }
-
-        slapsText = TextView(this).apply {
-            text = "SLAPS: 0"
-            textSize = 16f
-            setTextColor(Color.parseColor("#FFCA28"))
-            typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 2f, 2f, Color.BLACK)
-        }
-
-        chasersText = TextView(this).apply {
-            text = "CHASERS: 0"
-            textSize = 15f
-            setTextColor(Color.parseColor("#FF5252"))
-            typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 2f, 2f, Color.BLACK)
-        }
-
-        leftStats.addView(scoreText)
-        leftStats.addView(slapsText)
-        leftStats.addView(chasersText)
-
-        comboText = TextView(this).apply {
-            text = ""
-            textSize = 20f
-            setTextColor(Color.parseColor("#00E676"))
-            typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(4f, 2f, 2f, Color.BLACK)
-        }
-
-        topBar.addView(leftStats)
-        topBar.addView(comboText)
-
         hudOverlay.addView(
-            topBar,
+            backBtn,
+            FrameLayout.LayoutParams(108, 108, Gravity.TOP or Gravity.START)
+        )
+
+        // Top-Center LEVEL X + Progress Bar
+        val levelBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        levelText = TextView(this).apply {
+            text = "LEVEL 1"
+            textSize = 22f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(5f, 2f, 2f, Color.BLACK)
+        }
+        levelProgressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            layoutParams = LinearLayout.LayoutParams(340, 26).apply { topMargin = 6 }
+        }
+        levelBox.addView(levelText)
+        levelBox.addView(levelProgressBar)
+        hudOverlay.addView(
+            levelBox,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply { topMargin = 10 }
+        )
+
+        // Top-Right Coin Pill
+        val coinPill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(24, 10, 14, 10)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#99263238"))
+                cornerRadius = 50f
+            }
+        }
+        coinsText = TextView(this).apply {
+            text = "0"
+            textSize = 20f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, 0, 14, 0)
+        }
+        val coinIcon = TextView(this).apply {
+            text = "$"
+            textSize = 18f
+            setTextColor(Color.parseColor("#B87400"))
+            typeface = Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.parseColor("#FFD54F"))
+                setStroke(4, Color.WHITE)
+            }
+            layoutParams = LinearLayout.LayoutParams(62, 62)
+        }
+        coinPill.addView(coinsText)
+        coinPill.addView(coinIcon)
+        hudOverlay.addView(
+            coinPill,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.END
+            ).apply { topMargin = 10 }
+        )
+
+        // Left-Side Vertical Power Bar + Fire Hand Icon
+        val powerContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        val barTrack = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#CC37474F"))
+                cornerRadius = 18f
+                setStroke(4, Color.parseColor("#1A1D24"))
+            }
+            layoutParams = LinearLayout.LayoutParams(36, powerBarMaxHeightPx)
+        }
+        powerFillView = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#FFB300"))
+                cornerRadius = 14f
+            }
+        }
+        barTrack.addView(
+            powerFillView,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
+                90,
+                Gravity.BOTTOM
+            )
+        )
+        val fireHand = TextView(this).apply {
+            text = "🔥"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setPadding(0, 6, 0, 0)
+        }
+        powerContainer.addView(barTrack)
+        powerContainer.addView(fireHand)
+        hudOverlay.addView(
+            powerContainer,
+            FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_VERTICAL or Gravity.START
             )
         )
 
-        popupText = TextView(this).apply {
-            text = ""
+        // Comic SLAP! popup
+        slapBadgeText = TextView(this).apply {
+            text = "SLAP!"
             textSize = 28f
             setTextColor(Color.parseColor("#FFEB3B"))
             typeface = Typeface.DEFAULT_BOLD
-            setShadowLayer(6f, 2f, 2f, Color.BLACK)
-            gravity = Gravity.CENTER
+            setPadding(26, 10, 26, 10)
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#E53935"))
+                cornerRadius = 24f
+                setStroke(4, Color.WHITE)
+            }
             visibility = View.GONE
         }
         hudOverlay.addView(
-            popupText,
+            slapBadgeText,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            ).apply { leftMargin = 140; bottomMargin = 60 }
+        )
+
+        // Floating +1 / +2 text
+        plusFloatText = TextView(this).apply {
+            text = "+1"
+            textSize = 26f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.DEFAULT_BOLD
+            setShadowLayer(6f, 2f, 2f, Color.BLACK)
+            visibility = View.GONE
+        }
+        hudOverlay.addView(
+            plusFloatText,
             FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 FrameLayout.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER_HORIZONTAL or Gravity.TOP
-            ).apply { topMargin = 220 }
+            ).apply { topMargin = 290 }
+        )
+
+        // Angry Emoji Bubble
+        angryEmojiText = TextView(this).apply {
+            text = "😡"
+            textSize = 46f
+            gravity = Gravity.CENTER
+            visibility = View.GONE
+        }
+        hudOverlay.addView(
+            angryEmojiText,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            ).apply { rightMargin = 70; bottomMargin = 240 }
         )
 
         beatdownBanner = TextView(this).apply {
@@ -421,7 +532,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
     private fun makeButton(label: String, bgHex: String, onClick: () -> Unit): Button {
         val bg = GradientDrawable().apply {
             setColor(Color.parseColor(bgHex))
-            cornerRadius = 24f
+            cornerRadius = 28f
         }
         return Button(this).apply {
             text = label
@@ -440,23 +551,31 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         }
     }
 
-    override fun onHudUpdate(score: Int, slaps: Int, chasers: Int, combo: Int) {
+    override fun onHudUpdate(level: Int, progress: Float, coins: Int, power: Float, slaps: Int, chasers: Int) {
         runOnUiThread {
-            scoreText.text = "SCORE: $score"
-            slapsText.text = "SLAPS: $slaps"
-            chasersText.text = "CHASERS: $chasers"
-            comboText.text = if (combo > 1) "COMBO x$combo" else ""
+            levelText.text = "LEVEL $level"
+            levelProgressBar.progress = (progress * 100f).toInt().coerceIn(0, 100)
+            coinsText.text = coins.toString()
+            val lp = powerFillView.layoutParams
+            lp.height = (power * powerBarMaxHeightPx).toInt().coerceIn(20, powerBarMaxHeightPx)
+            powerFillView.layoutParams = lp
         }
     }
 
-    override fun onSlapPopup(text: String) {
+    override fun onSlapPopup(badgeText: String, plusText: String) {
         runOnUiThread {
-            popupText.text = text
-            popupText.visibility = View.VISIBLE
-            handler.removeCallbacksAndMessages("popup")
+            slapBadgeText.text = badgeText
+            slapBadgeText.visibility = View.VISIBLE
+            plusFloatText.text = plusText
+            plusFloatText.visibility = View.VISIBLE
+            angryEmojiText.visibility = View.VISIBLE
+
+            handler.removeCallbacksAndMessages("slap_fx")
             handler.postAtTime({
-                popupText.visibility = View.GONE
-            }, "popup", android.os.SystemClock.uptimeMillis() + 650)
+                slapBadgeText.visibility = View.GONE
+                plusFloatText.visibility = View.GONE
+                angryEmojiText.visibility = View.GONE
+            }, "slap_fx", SystemClock.uptimeMillis() + 550)
         }
     }
 
@@ -466,7 +585,7 @@ class MainActivity : AppCompatActivity(), GameEventListener {
         }
     }
 
-    override fun onGameOver(score: Int, slaps: Int, chasers: Int) {
+    override fun onGameOver(score: Int, slaps: Int, coins: Int, level: Int) {
         runOnUiThread {
             if (score > bestScore) {
                 bestScore = score
@@ -475,8 +594,8 @@ class MainActivity : AppCompatActivity(), GameEventListener {
             }
             beatdownBanner.visibility = View.GONE
             hudOverlay.visibility = View.GONE
-            goScoreText.text = "SCORE: $score"
-            goSlapsText.text = "TOTAL SLAPS: $slaps"
+            goScoreText.text = "SCORE: $score  |  LVL $level"
+            goSlapsText.text = "SLAPS: $slaps  |  COINS: $coins"
             goBestText.text = "BEST SCORE: $bestScore"
             gameOverOverlay.visibility = View.VISIBLE
         }
