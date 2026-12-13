@@ -12,6 +12,7 @@ jobs:
     container:
       image: barichello/godot-ci:4.3
     env:
+      GODOT_VERSION: "4.3-stable"
       GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /tmp/debug.keystore
       GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
       GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
@@ -19,13 +20,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Install tools
+        run: |
+          if ! command -v unzip >/dev/null 2>&1 || ! command -v keytool >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y unzip openjdk-17-jdk-headless wget
+          fi
+
+      - name: Set Java SDK path
+        run: |
+          JAVA_BIN=$(readlink -f "$(command -v keytool)")
+          JAVA_HOME_PATH=$(dirname "$(dirname "$JAVA_BIN")")
+          echo "Java home: $JAVA_HOME_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_PATH" >> "$GITHUB_ENV"
+
+      - name: Install Godot export templates
+        run: |
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.3.stable"
+          mkdir -p "$TEMPLATE_DIR"
+          wget -q -O /tmp/templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          unzip -q /tmp/templates.tpz -d /tmp/templates_extract
+          cp -r /tmp/templates_extract/templates/. "$TEMPLATE_DIR/"
+          ls -la "$TEMPLATE_DIR" | grep -E "android_(debug|release)\.apk"
+
       - name: Create debug keystore
         run: |
-          if ! command -v keytool >/dev/null 2>&1; then
-            apt-get update
-            apt-get install -y openjdk-17-jdk-headless
-          fi
-          keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          keytool -genkeypair -keystore /tmp/debug.keystore -storepass android -keypass android \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Import project
         run: godot --headless --path . --import || true
