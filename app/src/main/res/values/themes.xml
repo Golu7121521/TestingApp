@@ -1,7 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.SlapRunner3D" parent="Theme.AppCompat.NoActionBar">
-        <item name="android:windowFullscreen">true</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:windowBackground">#2EC4D5</item>
-    </style>
+    <style name="Theme.SyncTunes" parent="Theme.AppCompat.Light.DarkActionBar" />
 </resources>
