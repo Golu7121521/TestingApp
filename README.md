@@ -1,16 +1,26 @@
-# PulsePlay - Offline Music Player (Android)
+# Slap Runner (Godot 4.3 - Android)
 
-A clean, lightweight, 100% offline Android music player built with Kotlin and Material 3. Designed to build automatically on **GitHub Actions** and publish an **arm64-v8a** APK directly to **GitHub Releases** without using GitHub Actions Artifacts storage.
+Ek 3D endless runner game. Red body wala character daudta hai, raaste mein logon ko thappad maarta hai,
+thappad khaye log peeche aakar crowd banate hain, aur kisi object se takrane par crowd mil ke maarta hai = GAME OVER.
 
-## Features
-- **100% Offline**: Scans and plays local audio files (MP3, M4A, AAC, FLAC, WAV, OGG) via Android MediaStore.
-- **Library Organization**: Browse by Songs, Albums, Artists, Folders, and Favorites.
-- **Search & Sort**: Instant search and sorting by Title, Artist, Date Added, or Duration.
-- **Full Now Playing Screen**: Album artwork, seekbar, Shuffle, Repeat (Off / All / One), Favorites, Queue viewer, Playback Speed (0.75x - 2.0x), and Sleep Timer.
-- **Background Playback**: Foreground Media Service with lock-screen & notification controls, Audio Focus handling, and headset disconnect auto-pause.
+## Controls
+- Swipe left / right: lane change
+- Swipe up: jump (hurdle ke upar se)
+- PC par testing: arrow keys (left/right/up)
 
-## How to Build Using GitHub Actions (No PC Required)
-1. Create a new repository on GitHub.
-2. Upload all files from this folder to the root of your repository (make sure `.github/workflows/android-release.yml` is included).
-3. As soon as you push/commit, GitHub Actions will automatically start building.
-4. Go to the **Releases** tab of your repository and download `PulsePlay-OfflineMusic-arm64-v8a-v1.0.x.apk`.
+## GitHub par build kaise karein
+1. Is folder ko ek naye GitHub repository mein push karo (branch kuch bhi ho).
+2. Push hote hi GitHub Actions apne aap start ho jayega (manual run ki zaroorat nahi).
+3. Build khatam hone par repository ke "Releases" section mein `build-<number>` naam ki release ban jayegi,
+   usme `SlapRunner-arm64.apk` attached hogi. Wahi APK phone par install karo.
+4. Phone mein install karne ke liye "Install unknown apps" permission deni hogi.
+
+## Zaroori badlaav
+- `export_presets.cfg` mein `package/unique_name` ko apne naam se badal lo, jaise `com.yourname.slaprunner`.
+- Galti se build fail ho to Actions ke log mein error dekho aur mujhe bhejo.
+
+## Project structure
+- `project.godot` - engine settings (portrait, mobile renderer)
+- `export_presets.cfg` - Android export (sirf arm64-v8a)
+- `scripts/game.gd` - poora game logic aur UI (loading screen, play button, game over)
+- `.github/workflows/build.yml` - auto build + release workflow
