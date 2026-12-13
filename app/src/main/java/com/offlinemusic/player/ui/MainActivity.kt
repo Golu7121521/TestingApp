@@ -350,8 +350,7 @@ class MainActivity : AppCompatActivity() {
                 displayedSongs = filteredAll.filter { favIds.contains(it.id) }
                 binding.recyclerView.adapter = songAdapter
                 songAdapter.submitList(displayedSongs)
-                updateSummaryAndEmpty(displayedSongs.size, "No favorite songs yet.
-Tap the heart icon to save tracks.")
+                updateSummaryAndEmpty(displayedSongs.size, "No favorite songs yet.\nTap the heart icon to save tracks.")
             }
         }
     }
@@ -406,18 +405,12 @@ Tap the heart icon to save tracks.")
 
     private fun showTrackDetails(song: Song) {
         val info = buildString {
-            append("Title: ${song.title}
-")
-            append("Artist: ${song.artist}
-")
-            append("Album: ${song.album}
-")
-            append("Duration: ${MusicRepository.formatDuration(song.duration)}
-")
-            append("Size: ${MusicRepository.formatFileSize(song.size)}
-")
-            append("Folder: ${song.folder}
-")
+            appendLine("Title: ${song.title}")
+            appendLine("Artist: ${song.artist}")
+            appendLine("Album: ${song.album}")
+            appendLine("Duration: ${MusicRepository.formatDuration(song.duration)}")
+            appendLine("Size: ${MusicRepository.formatFileSize(song.size)}")
+            appendLine("Folder: ${song.folder}")
             if (song.path.isNotBlank()) {
                 append("Path: ${song.path}")
             }
