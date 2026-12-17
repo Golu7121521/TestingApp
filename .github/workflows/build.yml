@@ -24,6 +24,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - name: Clean old project files
+        run: |
+          rm -rf app
+          rm -f settings.gradle.kts build.gradle.kts gradle.properties
+          rm -rf gradle gradlew gradlew.bat
+          echo "--- Cleaned. Remaining files: ---"
+          find . -type f -not -path './.git/*' | sort
+
       - name: Generate project files
         run: |
           mkdir -p app/src/main/java/com/example/gamebooster
@@ -482,7 +490,7 @@ jobs:
           </adaptive-icon>
           EOF
 
-          echo "All project files created successfully"
+          echo "--- Fresh project files created: ---"
           find . -type f -not -path './.git/*' | sort
 
       - name: Install Gradle and Build APK
