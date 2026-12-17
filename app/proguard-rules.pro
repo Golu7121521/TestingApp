@@ -1,1 +1,1 @@
-# No extra rules needed
+# Add project specific ProGuard rules here.

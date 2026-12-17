@@ -1,20 +1,13 @@
-# SyncTunes
+# SpeedPulse - Android Internet Speed Tester
 
-Play one song on many Android phones at the same time.
+A modern Android app (Kotlin + Jetpack Compose) that measures Ping, Jitter, Download, and Upload speeds with smooth animations.
 
-## How it works
-1. One phone is the **host**. It turns on a hotspot (or everyone uses the same Wi-Fi).
-2. The host taps **Host: pick a song** and selects an audio file.
-3. Other phones tap **Join session** and enter the host IP shown on the host screen
-   (Android hotspot usually uses `192.168.43.1`).
-4. The host presses **Play** / **Pause**. All phones play in sync.
+## Automated Build & Release (GitHub Actions)
+- Built automatically on every `push` to `main` or `master` branch.
+- Outputs **only `arm64-v8a` APK** directly to **GitHub Releases** (does not use GitHub Actions Artifacts storage).
 
-Keep the app open on every phone. Playback may stop if the app is closed or sent to the background.
-
-## Build with GitHub Actions
-Push any change to GitHub. The workflow builds the arm64-v8a APK automatically and publishes it
-to the **Releases** page as `SyncTunes-arm64-v8a.apk`. No manual run is needed.
-
-## Install
-Download the APK from Releases on your phone and allow installs from unknown sources.
-The APK is debug-signed, so Play Protect may show a warning.
+## How to Use
+1. Create a new repository on GitHub.
+2. Upload/extract all files from this ZIP into the root of your repository.
+3. Make sure **Settings -> Actions -> General -> Workflow permissions** is set to **Read and write permissions**.
+4. As soon as you push, GitHub Actions will build and publish `SpeedPulse-arm64-v8a.apk` under the **Releases** tab.

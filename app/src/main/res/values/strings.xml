@@ -1,30 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SyncTunes</string>
-    <string name="app_title">SyncTunes</string>
-    <string name="intro">Play the same song on every phone at once.</string>
-
-    <string name="host_title">Host a session</string>
-    <string name="host_desc">Pick a song. Nearby phones will find this phone automatically.</string>
-    <string name="host_button">Choose song and host</string>
-
-    <string name="join_title">Nearby sessions</string>
-    <string name="join_desc">Tap a phone to join. Both phones must be on the same Wi-Fi or hotspot.</string>
-    <string name="scanning">Scanning for sessions...</string>
-    <string name="scan_stopped">Scan stopped</string>
-    <string name="rescan">Rescan</string>
-    <string name="empty_list">No sessions found yet. Make sure the host has started hosting.</string>
-    <string name="manual_join">Enter IP manually</string>
-    <string name="manual_title">Enter host IP</string>
-    <string name="ip_hint">Example: 192.168.43.1</string>
-    <string name="join_action">Join</string>
-    <string name="cancel">Cancel</string>
-
-    <string name="now_title">Session</string>
-    <string name="play">Play</string>
-    <string name="pause">Pause</string>
-    <string name="leave">Leave session</string>
-    <string name="status_idle">Choose a song to host, or join a session below.</string>
-    <string name="stop_hosting_first">Stop hosting before joining another session.</string>
-    <string name="enter_ip">Enter an IP address.</string>
+    <string name="app_name">SpeedPulse</string>
 </resources>
