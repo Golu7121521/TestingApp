@@ -1,10 +1,15 @@
-name: Build and Release arm64 APK
+name: Auto Build & Release APK
 
 on:
   push:
+    branches: [ main, master ]
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -19,29 +24,493 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android SDK packages
+      - name: Generate project files
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0"
+          mkdir -p app/src/main/java/com/example/gamebooster
+          mkdir -p app/src/main/res/layout
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/res/drawable
+          mkdir -p app/src/main/res/mipmap-anydpi-v26
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.7'
+          cat > settings.gradle.kts << 'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "GameBooster"
+          include(":app")
+          EOF
 
-      - name: Build arm64 APK
-        run: gradle :app:assembleDebug --no-daemon
+          cat > build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          EOF
 
-      - name: Prepare APK
+          cat > gradle.properties << 'EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          org.gradle.caching=true
+          EOF
+
+          cat > app/build.gradle.kts << 'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.example.gamebooster"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.example.gamebooster"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+                  ndk {
+                      abiFilters += listOf("arm64-v8a")
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      signingConfig = signingConfigs.getByName("debug")
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              buildFeatures {
+                  viewBinding = true
+              }
+          }
+
+          dependencies {
+              implementation("androidx.core:core-ktx:1.13.1")
+              implementation("androidx.appcompat:appcompat:1.7.0")
+              implementation("com.google.android.material:material:1.12.0")
+              implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+          }
+          EOF
+
+          cat > app/proguard-rules.pro << 'EOF'
+          # Empty
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:label="@string/app_name"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:supportsRtl="true"
+                  android:theme="@style/Theme.GameBooster">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/example/gamebooster/MainActivity.kt << 'EOF'
+          package com.example.gamebooster
+
+          import android.app.ActivityManager
+          import android.content.Context
+          import android.content.Intent
+          import android.os.Build
+          import android.os.Bundle
+          import android.os.Environment
+          import android.os.StatFs
+          import android.provider.Settings
+          import android.widget.Toast
+          import androidx.appcompat.app.AppCompatActivity
+          import com.example.gamebooster.databinding.ActivityMainBinding
+
+          class MainActivity : AppCompatActivity() {
+
+              private lateinit var binding: ActivityMainBinding
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  binding = ActivityMainBinding.inflate(layoutInflater)
+                  setContentView(binding.root)
+
+                  updateInfo()
+
+                  binding.btnBoost.setOnClickListener { boost() }
+                  binding.btnRefresh.setOnClickListener { updateInfo() }
+                  binding.btnDeveloperOptions.setOnClickListener {
+                      try {
+                          startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                      } catch (e: Exception) {
+                          Toast.makeText(this, "Cannot open Developer Options", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+                  binding.btnBatterySettings.setOnClickListener {
+                      try {
+                          startActivity(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+                      } catch (e: Exception) {
+                          Toast.makeText(this, "Cannot open Battery Settings", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  updateInfo()
+              }
+
+              private fun updateInfo() {
+                  binding.tvRamInfo.text = getRamInfo()
+                  binding.tvCpuInfo.text = getCpuInfo()
+                  binding.tvBatteryInfo.text = getBatteryInfo()
+                  binding.tvStorageInfo.text = getStorageInfo()
+              }
+
+              private fun getRamInfo(): String {
+                  val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                  val memInfo = ActivityManager.MemoryInfo()
+                  am.getMemoryInfo(memInfo)
+                  val total = memInfo.totalMem / (1024 * 1024)
+                  val avail = memInfo.availMem / (1024 * 1024)
+                  val used = total - avail
+                  return "RAM: $used MB used / $total MB total ($avail MB free)"
+              }
+
+              private fun getCpuInfo(): String {
+                  val cores = Runtime.getRuntime().availableProcessors()
+                  val abi = Build.SUPPORTED_ABIS.firstOrNull() ?: "Unknown"
+                  return "CPU: $cores cores ($abi)"
+              }
+
+              private fun getBatteryInfo(): String {
+                  val bm = getSystemService(Context.BATTERY_SERVICE) as android.os.BatteryManager
+                  val pct = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                  return "Battery: $pct%"
+              }
+
+              private fun getStorageInfo(): String {
+                  val path = Environment.getDataDirectory()
+                  val stat = StatFs(path.path)
+                  val total = stat.totalBytes / (1024 * 1024 * 1024)
+                  val free = stat.availableBytes / (1024 * 1024 * 1024)
+                  return "Storage: $free GB free / $total GB total"
+              }
+
+              private fun boost() {
+                  val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                  val memInfo = ActivityManager.MemoryInfo()
+                  am.getMemoryInfo(memInfo)
+                  val availBefore = memInfo.availMem
+
+                  val packages = am.runningAppProcesses ?: emptyList()
+                  for (p in packages) {
+                      if (p.processName != packageName) {
+                          try {
+                              am.killBackgroundProcesses(p.processName)
+                          } catch (_: Exception) {}
+                      }
+                  }
+
+                  var cacheSize = 0L
+                  try {
+                      cacheDir?.listFiles()?.forEach {
+                          cacheSize += it.length()
+                          it.deleteRecursively()
+                      }
+                      externalCacheDir?.listFiles()?.forEach {
+                          cacheSize += it.length()
+                          it.deleteRecursively()
+                      }
+                  } catch (_: Exception) {}
+
+                  am.getMemoryInfo(memInfo)
+                  val availAfter = memInfo.availMem
+                  val freedRam = maxOf((availAfter - availBefore) / (1024 * 1024), 0)
+                  val freedCache = cacheSize / (1024 * 1024)
+
+                  Toast.makeText(
+                      this,
+                      "Boost complete! Freed $freedRam MB RAM and $freedCache MB cache",
+                      Toast.LENGTH_LONG
+                  ).show()
+                  updateInfo()
+              }
+          }
+          EOF
+
+          cat > app/src/main/res/layout/activity_main.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:app="http://schemas.android.com/apk/res-auto"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:fillViewport="true">
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="wrap_content"
+                  android:orientation="vertical"
+                  android:padding="16dp">
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="@string/app_name"
+                      android:textSize="26sp"
+                      android:textStyle="bold"
+                      android:paddingBottom="4dp" />
+
+                  <TextView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:text="@string/subtitle"
+                      android:textSize="14sp"
+                      android:alpha="0.7"
+                      android:paddingBottom="16dp" />
+
+                  <com.google.android.material.button.MaterialButton
+                      android:id="@+id/btnBoost"
+                      android:layout_width="match_parent"
+                      android:layout_height="72dp"
+                      android:text="@string/boost"
+                      android:textSize="18sp"
+                      android:textStyle="bold"
+                      app:cornerRadius="16dp" />
+
+                  <com.google.android.material.card.MaterialCardView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="16dp"
+                      app:cardCornerRadius="12dp"
+                      app:cardElevation="2dp">
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:orientation="vertical"
+                          android:padding="16dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="@string/device_info"
+                              android:textStyle="bold"
+                              android:textSize="16sp" />
+
+                          <TextView
+                              android:id="@+id/tvRamInfo"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="8dp"
+                              android:textSize="14sp" />
+
+                          <TextView
+                              android:id="@+id/tvCpuInfo"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:textSize="14sp" />
+
+                          <TextView
+                              android:id="@+id/tvBatteryInfo"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:textSize="14sp" />
+
+                          <TextView
+                              android:id="@+id/tvStorageInfo"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:textSize="14sp" />
+                      </LinearLayout>
+                  </com.google.android.material.card.MaterialCardView>
+
+                  <com.google.android.material.card.MaterialCardView
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="12dp"
+                      app:cardCornerRadius="12dp"
+                      app:cardElevation="2dp">
+
+                      <LinearLayout
+                          android:layout_width="match_parent"
+                          android:layout_height="wrap_content"
+                          android:orientation="vertical"
+                          android:padding="16dp">
+
+                          <TextView
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:text="@string/quick_actions"
+                              android:textStyle="bold"
+                              android:textSize="16sp" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnDeveloperOptions"
+                              style="@style/Widget.Material3.Button.OutlinedButton"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="8dp"
+                              android:text="@string/developer_options" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnBatterySettings"
+                              style="@style/Widget.Material3.Button.OutlinedButton"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:text="@string/battery_settings" />
+
+                          <com.google.android.material.button.MaterialButton
+                              android:id="@+id/btnRefresh"
+                              style="@style/Widget.Material3.Button.OutlinedButton"
+                              android:layout_width="match_parent"
+                              android:layout_height="wrap_content"
+                              android:layout_marginTop="4dp"
+                              android:text="@string/refresh" />
+                      </LinearLayout>
+                  </com.google.android.material.card.MaterialCardView>
+              </LinearLayout>
+          </ScrollView>
+          EOF
+
+          cat > app/src/main/res/values/strings.xml << 'EOF'
+          <resources>
+              <string name="app_name">Game Booster</string>
+              <string name="subtitle">Optimize your device for gaming</string>
+              <string name="boost">BOOST NOW</string>
+              <string name="device_info">Device Info</string>
+              <string name="quick_actions">Quick Actions</string>
+              <string name="developer_options">Developer Options</string>
+              <string name="battery_settings">Battery Settings</string>
+              <string name="refresh">Refresh Info</string>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/colors.xml << 'EOF'
+          <resources>
+              <color name="primary">#1A237E</color>
+              <color name="primary_dark">#0D1452</color>
+              <color name="accent">#00E5FF</color>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/values/themes.xml << 'EOF'
+          <resources>
+              <style name="Theme.GameBooster" parent="Theme.Material3.Light.NoActionBar">
+                  <item name="colorPrimary">@color/primary</item>
+                  <item name="colorPrimaryDark">@color/primary_dark</item>
+              </style>
+          </resources>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_launcher_background.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#1A237E"
+                  android:pathData="M0,0h108v108h-108z" />
+          </vector>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#00E5FF"
+                  android:pathData="M54,28 L40,60 L52,60 L48,80 L68,48 L56,48 Z" />
+          </vector>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml << 'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          EOF
+
+          echo "All project files created successfully"
+          find . -type f -not -path './.git/*' | sort
+
+      - name: Install Gradle and Build APK
         run: |
-          APK=$(find app/build/outputs/apk -name "*arm64*.apk" | head -n 1)
-          if [ -z "$APK" ]; then echo "arm64 APK not found"; exit 1; fi
-          cp "$APK" SyncTunes-arm64-v8a.apk
+          wget -q https://services.gradle.org/distributions/gradle-8.7-bin.zip -O /tmp/gradle.zip
+          unzip -q /tmp/gradle.zip -d $HOME
+          export PATH=$HOME/gradle-8.7/bin:$PATH
+          gradle --version
+          gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Publish to GitHub Release
+      - name: Verify APK
+        run: |
+          ls -lh app/build/outputs/apk/release/
+
+      - name: Generate release tag
+        id: tag
+        run: echo "name=v$(date +'%Y.%m.%d.%H%M%S')-${GITHUB_SHA::7}" >> $GITHUB_OUTPUT
+
+      - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ github.run_number }}
-          name: SyncTunes build ${{ github.run_number }}
-          files: SyncTunes-arm64-v8a.apk
-          fail_on_unmatched_files: true
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "Game Booster ${{ steps.tag.outputs.name }}"
+          body: |
+            Auto-built from commit: `${{ github.sha }}`
+
+            **Message:** ${{ github.event.head_commit.message }}
+
+            **APK:** `app-release.apk` (arm64-v8a)
+          files: app/build/outputs/apk/release/*.apk
+          make_latest: true
