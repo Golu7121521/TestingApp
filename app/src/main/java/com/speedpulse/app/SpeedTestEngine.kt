@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
@@ -177,6 +178,39 @@ class SpeedTestEngine {
         }
         return diffSum / (samples.size - 1)
     }
+
+    // ---------------------------------------------------------------- LOADED LATENCY (bufferbloat)
+
+    /** Runs a transfer while sampling TCP RTT in parallel. Returns (transfer result, median loaded RTT). */
+    private suspend fun <T> withLoadedLatency(transfer: suspend () -> T): Pair<T, Double> = coroutineScope {
+        val active = AtomicBoolean(true)
+        val latency = async(Dispatchers.IO) { collectLoadedLatency(active) }
+        val result = try {
+            transfer()
+        } finally {
+            active.set(false)
+        }
+        Pair(result, latency.await())
+    }
+
+    private suspend fun collectLoadedLatency(active: AtomicBoolean): Double {
+        val address = resolveServer()
+        val samples = mutableListOf<Double>()
+        while (active.get()) {
+            tcpConnectRtt(address)?.let { samples.add(it) }
+            delay(300)
+        }
+        // Drop the first sample: it is usually the handshake that starts under the ramp-up.
+        return if (samples.size > 1) median(samples.drop(1)) else median(samples)
+    }
+
+    suspend fun measureDownloadLoaded(
+        onProgress: (speedMbps: Double, progress: Float) -> Unit
+    ): Pair<Double, Double> = withLoadedLatency { measureDownloadSpeed(onProgress) }
+
+    suspend fun measureUploadLoaded(
+        onProgress: (speedMbps: Double, progress: Float) -> Unit
+    ): Pair<Double, Double> = withLoadedLatency { measureUploadSpeed(onProgress) }
 
     // ---------------------------------------------------------------- DOWNLOAD
 

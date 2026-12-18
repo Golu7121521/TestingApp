@@ -1,6 +1,10 @@
 # SpeedPulse - Android Internet Speed Tester
 
-Jetpack Compose speed test app.
+[![Download APK](https://img.shields.io/badge/Download-APK-00E5FF?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Golu7121521/TestingApp/releases/latest)
+
+Accurate speed test with latency under load, use-case verdicts (streaming, calls, gaming, browsing), history with trend chart, shareable result cards, and CSV export.
+
+**Install:** open the [latest release](https://github.com/Golu7121521/TestingApp/releases/latest) on your Android phone and download `SpeedPulse-arm64-v8a.apk`. Allow installs from your browser when asked. The app tells you when a newer version is out.
 
 ## Features
 - Live animated speedometer with tick marks and rotating radar ring
@@ -11,7 +15,16 @@ Jetpack Compose speed test app.
 - Edge-to-edge UI with a 70% transparent status bar
 - Adaptive app icon (speedometer), with PNG fallbacks for Android 7.x
 
-## Measurement method (v2.1)
+## Features (v2.2)
+- Latency under load (bufferbloat): TCP RTT is sampled in parallel with download and upload. The added latency grades A to F.
+- Use-case verdicts for Streaming, Calls, Gaming and Browsing. Tap a chip to see why.
+- History summary card (average and best values) and a trend chart of the last 20 tests.
+- Export history as CSV from the History tab.
+- Haptic feedback when a test completes.
+- Shareable result card (PNG) with your speeds and the download link.
+- In-app update notice when a newer GitHub release exists.
+
+## Measurement method (v2.1+)
 - Ping: TCP connect to speed.cloudflare.com:443, 12 samples. The first sample is discarded as warm-up, DNS is resolved once up front, and the result is the median. Jitter is the mean difference between consecutive samples.
 - Download: 4 parallel HTTP/1.1 streams for 12 s. The first 2 s are discarded and the result is bytes divided by time over the remaining 10 s. Accept-Encoding is identity, so only raw bytes are counted.
 - Upload: 4 parallel streams for 10 s. Bytes are counted as they are written to the socket, and the first 2 s are discarded.

@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val ciRunNumber: String = System.getenv("GITHUB_RUN_NUMBER") ?: "0"
+
 android {
     namespace = "com.speedpulse.app"
     compileSdk = 34
@@ -11,8 +13,8 @@ android {
         applicationId = "com.speedpulse.app"
         minSdk = 24
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.1"
+        versionCode = ciRunNumber.toIntOrNull() ?: 4
+        versionName = "2.2.$ciRunNumber"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -47,6 +49,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.14"

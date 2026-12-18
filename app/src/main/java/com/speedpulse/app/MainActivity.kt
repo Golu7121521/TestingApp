@@ -1,12 +1,16 @@
 package com.speedpulse.app
 
+import android.content.ClipData
+import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.content.FileProvider
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -32,6 +36,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +63,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,6 +75,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -113,10 +121,12 @@ fun SpeedPulseApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val history = remember { mutableStateListOf<SpeedTestRecord>() }
+    var update by remember { mutableStateOf<UpdateChecker.Update?>(null) }
 
     LaunchedEffect(Unit) {
         history.clear()
         history.addAll(HistoryStorage.loadRecords(context))
+        update = UpdateChecker.check(BuildConfig.VERSION_NAME)
     }
 
     Column(
@@ -129,6 +139,11 @@ fun SpeedPulseApp() {
             )
             .statusBarsPadding()
     ) {
+        update?.let { found ->
+            Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
+                UpdateBanner(update = found, onDismiss = { update = null })
+            }
+        }
         Box(modifier = Modifier.weight(1f)) {
             if (selectedTab == 0) {
                 SpeedTestScreen(
@@ -144,7 +159,8 @@ fun SpeedPulseApp() {
                     onClear = {
                         HistoryStorage.clearAll(context)
                         history.clear()
-                    }
+                    },
+                    onExport = { exportHistory(context, history) }
                 )
             }
         }
@@ -219,6 +235,9 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
     var downloadMbps by remember { mutableDoubleStateOf(0.0) }
     var uploadMbps by remember { mutableDoubleStateOf(0.0) }
     var progress by remember { mutableFloatStateOf(0f) }
+    var loadedPingMs by remember { mutableDoubleStateOf(0.0) }
+    var selectedVerdict by remember { mutableIntStateOf(-1) }
+    val haptic = LocalHapticFeedback.current
 
     val speedSamples = remember { mutableStateListOf<Float>() }
     val methodText = remember { engine.methodSummary() }
@@ -278,6 +297,8 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             uploadMbps = 0.0
             currentGaugeMbps = 0.0
             progress = 0f
+            loadedPingMs = 0.0
+            selectedVerdict = -1
             speedSamples.clear()
 
             stage = TestStage.PING
@@ -289,7 +310,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             jitterMs = j
 
             stage = TestStage.DOWNLOAD
-            val dl = engine.measureDownloadSpeed { mbps, prog ->
+            val (dl, dlLoaded) = engine.measureDownloadLoaded { mbps, prog ->
                 currentGaugeMbps = mbps
                 downloadMbps = mbps
                 progress = prog
@@ -302,7 +323,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             currentGaugeMbps = 0.0
             progress = 0f
             speedSamples.clear()
-            val ul = engine.measureUploadSpeed { mbps, prog ->
+            val (ul, ulLoaded) = engine.measureUploadLoaded { mbps, prog ->
                 currentGaugeMbps = mbps
                 uploadMbps = mbps
                 progress = prog
@@ -310,6 +331,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                 if (speedSamples.size > 40) speedSamples.removeFirst()
             }
             uploadMbps = ul
+            loadedPingMs = maxOf(dlLoaded, ulLoaded)
 
             progress = 1f
             if (dl <= 0.0 && ul <= 0.0) {
@@ -322,6 +344,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             // Show the final download figure on the gauge instead of resetting it to 0.
             currentGaugeMbps = dl
             stage = TestStage.DONE
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
             onTestSaved(
                 SpeedTestRecord(
@@ -330,32 +353,49 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                     pingMs = p,
                     jitterMs = j,
                     downloadMbps = dl,
-                    uploadMbps = ul
+                    uploadMbps = ul,
+                    loadedPingMs = loadedPingMs
                 )
             )
         }
     }
 
     fun shareResult() {
-        val text = "SpeedPulse Test Result\n" +
-            "Connection: ${networkInfo.connectionType} (${networkInfo.isp})\n" +
-            "Ping: ${String.format("%.1f", pingMs)} ms\n" +
-            "Jitter: ${String.format("%.1f", jitterMs)} ms\n" +
-            "Download: ${String.format("%.1f", downloadMbps)} Mbps\n" +
-            "Upload: ${String.format("%.1f", uploadMbps)} Mbps"
+        val bloat = Insights.bloatGrade(pingMs, loadedPingMs)
+        val file = ShareCard.render(
+            context,
+            ShareData(
+                connection = "${networkInfo.connectionType} • ${networkInfo.isp}",
+                download = downloadMbps,
+                upload = uploadMbps,
+                ping = pingMs,
+                loadedPing = loadedPingMs,
+                bloatGrade = bloat.grade,
+                rating = ratingText(downloadMbps)
+            )
+        )
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val caption = String.format(
+            "My internet: ↓ %.1f Mbps  ↑ %.1f Mbps  ping %.1f ms.\nTest yours free: %s",
+            downloadMbps, uploadMbps, pingMs, AppLinks.RELEASES_PAGE
+        )
         val intent = Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
-            putExtra(Intent.EXTRA_TEXT, text)
+            type = "image/png"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TEXT, caption)
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, "Share Speed Test Result"))
+        context.startActivity(Intent.createChooser(intent, "Share your result"))
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 18.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
@@ -519,6 +559,63 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth()
             )
+
+            val bloat = Insights.bloatGrade(pingMs, loadedPingMs)
+            val verdicts = Insights.useCaseVerdicts(downloadMbps, uploadMbps, pingMs, jitterMs, bloat)
+            Text(
+                text = if (bloat.grade == "--") {
+                    "Latency under load: not measured"
+                } else {
+                    "Latency under load: Grade ${bloat.grade} (+${String.format("%.0f", bloat.addedMs)} ms)"
+                },
+                color = Color(0xFF9AA6CC),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                verdicts.forEachIndexed { index, verdict ->
+                    val tint = levelColor(verdict.level)
+                    val isSelected = selectedVerdict == index
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(tint.copy(alpha = if (isSelected) 0.25f else 0.10f))
+                            .border(1.dp, tint.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .clickable { selectedVerdict = if (isSelected) -1 else index }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = verdict.label,
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = levelLabel(verdict.level),
+                            color = tint,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+            if (selectedVerdict in verdicts.indices) {
+                Text(
+                    text = verdicts[selectedVerdict].reason,
+                    color = Color(0xFFC5CEE8),
+                    fontSize = 11.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
 
         Column(
@@ -595,7 +692,9 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
 }
 
 @Composable
-fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
+fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit, onExport: () -> Unit) {
+    val summary = Insights.summarize(records)
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -614,24 +713,19 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
                 letterSpacing = 2.sp
             )
             if (records.isNotEmpty()) {
-                Text(
-                    text = "CLEAR",
-                    color = Color(0xFFFF6E6E),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFFFF6E6E).copy(alpha = 0.14f))
-                        .clickable { onClear() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ActionChip(text = "EXPORT", color = Color(0xFF00E5FF), onClick = onExport)
+                    ActionChip(text = "CLEAR", color = Color(0xFFFF6E6E), onClick = onClear)
+                }
             }
         }
         Spacer(modifier = Modifier.height(14.dp))
 
         if (records.isEmpty()) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .weight(1f),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
@@ -641,7 +735,17 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
                 )
             }
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (summary != null) {
+                SummaryCard(summary)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            TrendCard(records)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 items(records) { item ->
                     Column(
                         modifier = Modifier
@@ -676,13 +780,150 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
                             HistoryStat("DOWN", "${String.format("%.1f", item.downloadMbps)} Mbps", Color(0xFF00E5FF))
                             HistoryStat("UP", "${String.format("%.1f", item.uploadMbps)} Mbps", Color(0xFF8C52FF))
                             HistoryStat("PING", "${String.format("%.1f", item.pingMs)} ms", Color(0xFFFFB74D))
-                            HistoryStat("JIT", "${String.format("%.1f", item.jitterMs)} ms", Color(0xFFFF8A65))
+                            HistoryStat("LOADED", "${String.format("%.0f", item.loadedPingMs)} ms", Color(0xFFFF8A65))
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+fun ActionChip(text: String, color: Color, onClick: () -> Unit) {
+    Text(
+        text = text,
+        color = color,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.14f))
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+fun SummaryCard(summary: HistorySummary) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF131B38))
+            .border(1.dp, Color(0xFF222D59), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
+        Text(
+            text = "SUMMARY • ${summary.count} ${if (summary.count == 1) "TEST" else "TESTS"}",
+            color = Color(0xFF9AA6CC),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.sp
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            HistoryStat("AVG DL", String.format("%.1f", summary.avgDownload), Color(0xFF00E5FF))
+            HistoryStat("BEST DL", String.format("%.1f", summary.bestDownload), Color(0xFF00E676))
+            HistoryStat("AVG UL", String.format("%.1f", summary.avgUpload), Color(0xFF8C52FF))
+            HistoryStat("BEST PING", String.format("%.1f", summary.bestPing), Color(0xFFFFB74D))
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Text(
+            text = "Speeds in Mbps • ping in ms",
+            color = Color(0xFF6F7BA3),
+            fontSize = 9.sp
+        )
+    }
+}
+
+@Composable
+fun TrendCard(records: List<SpeedTestRecord>) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF131B38))
+            .border(1.dp, Color(0xFF222D59), RoundedCornerShape(16.dp))
+            .padding(14.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "TREND (LAST ${min(records.size, 20)})",
+                color = Color(0xFF9AA6CC),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(text = "● DOWN", color = Color(0xFF00E5FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(text = "● UP", color = Color(0xFF8C52FF), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        TrendChart(
+            records = records,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(70.dp)
+        )
+    }
+}
+
+@Composable
+fun TrendChart(records: List<SpeedTestRecord>, modifier: Modifier = Modifier) {
+    // Oldest first, so time flows left to right.
+    val ordered = records.take(20).reversed()
+    Canvas(modifier = modifier) {
+        if (ordered.size < 2) return@Canvas
+        val maxVal = max(ordered.maxOf { max(it.downloadMbps, it.uploadMbps) }, 1.0).toFloat()
+
+        fun drawSeries(values: List<Double>, color: Color) {
+            val path = Path()
+            val stepX = size.width / (values.size - 1)
+            values.forEachIndexed { i, v ->
+                val x = i * stepX
+                val y = size.height - (v.toFloat() / maxVal) * size.height
+                if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+            }
+            drawPath(
+                path = path,
+                color = color,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+
+        drawSeries(ordered.map { it.downloadMbps }, Color(0xFF00E5FF))
+        drawSeries(ordered.map { it.uploadMbps }, Color(0xFF8C52FF))
+    }
+}
+
+fun levelColor(level: Level): Color = when (level) {
+    Level.GOOD -> Color(0xFF00E676)
+    Level.FAIR -> Color(0xFFFFB74D)
+    Level.POOR -> Color(0xFFFF6E6E)
+}
+
+fun levelLabel(level: Level): String = when (level) {
+    Level.GOOD -> "GOOD"
+    Level.FAIR -> "FAIR"
+    Level.POOR -> "POOR"
+}
+
+fun exportHistory(context: Context, records: List<SpeedTestRecord>) {
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/csv"
+        putExtra(Intent.EXTRA_SUBJECT, "SpeedPulse test history")
+        putExtra(Intent.EXTRA_TEXT, Insights.toCsv(records))
+    }
+    context.startActivity(Intent.createChooser(intent, "Export history"))
 }
 
 @Composable
@@ -844,6 +1085,57 @@ fun SpeedometerGauge(
             color = Color.White,
             radius = 6.5.dp.toPx(),
             center = Offset(dotX, dotY)
+        )
+    }
+}
+
+fun ratingText(download: Double): String = when {
+    download >= 100 -> "EXCELLENT • 4K Streaming & Gaming"
+    download >= 35 -> "GREAT • HD Video & Smooth Calls"
+    download >= 10 -> "GOOD • Everyday Browsing"
+    else -> "SLOW • Check Your Signal"
+}
+
+@Composable
+fun UpdateBanner(update: UpdateChecker.Update, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF00E5FF).copy(alpha = 0.12f))
+            .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "New version ${update.version} is available",
+            color = Color.White,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            text = "UPDATE",
+            color = Color(0xFF00E5FF),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(0xFF00E5FF).copy(alpha = 0.2f))
+                .clickable {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.url)))
+                }
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "✕",
+            color = Color(0xFF7B87B0),
+            fontSize = 14.sp,
+            modifier = Modifier
+                .clickable { onDismiss() }
+                .padding(4.dp)
         )
     }
 }

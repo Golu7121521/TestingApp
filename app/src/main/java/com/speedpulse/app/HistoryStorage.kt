@@ -13,7 +13,8 @@ data class SpeedTestRecord(
     val pingMs: Double,
     val jitterMs: Double,
     val downloadMbps: Double,
-    val uploadMbps: Double
+    val uploadMbps: Double,
+    val loadedPingMs: Double = 0.0
 )
 
 object HistoryStorage {
@@ -36,6 +37,7 @@ object HistoryStorage {
                 put("jitterMs", item.jitterMs)
                 put("downloadMbps", item.downloadMbps)
                 put("uploadMbps", item.uploadMbps)
+                put("loadedPingMs", item.loadedPingMs)
             }
             jsonArray.put(obj)
         }
@@ -57,7 +59,8 @@ object HistoryStorage {
                             pingMs = obj.optDouble("pingMs", 0.0),
                             jitterMs = obj.optDouble("jitterMs", 0.0),
                             downloadMbps = obj.optDouble("downloadMbps", 0.0),
-                            uploadMbps = obj.optDouble("uploadMbps", 0.0)
+                            uploadMbps = obj.optDouble("uploadMbps", 0.0),
+                            loadedPingMs = obj.optDouble("loadedPingMs", 0.0)
                         )
                     )
                 }

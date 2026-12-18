@@ -49,9 +49,9 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.1.${{ github.run_number }}
-          name: "SpeedPulse v2.1.${{ github.run_number }}"
-          body: "SpeedPulse v2.1: parallel multi-stream speed test, longer accurate measurement window, new app icon, transparent status bar."
+          tag_name: v2.2.${{ github.run_number }}
+          name: "SpeedPulse v2.2.${{ github.run_number }}"
+          body: "SpeedPulse v2.2: latency under load grade, use-case verdicts, history summary, trend chart, CSV export."
           files: release_apk/SpeedPulse-arm64-v8a.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
