@@ -53,7 +53,7 @@ object TestConfig {
 }
 
 /** Result of one direction (download or upload). error is set only when no data was measured. */
-data class TransferResult(val mbps: Double, val error: String?)
+data class TransferResult(val mbps: Double, val error: String?, val peakMbps: Double = 0.0)
 
 data class NetworkInfo(
     val connectionType: String = "Checking...",
@@ -372,6 +372,7 @@ class SpeedTestEngine {
 
         val recent = ArrayDeque<Pair<Long, Long>>()   // (time ns, cumulative bytes) for the last second
         var liveMbps = 0.0
+        var peakMbps = 0.0
         var warmupBytes = -1L
         var warmupNs = 0L
         var windowBytes = 0L
@@ -413,6 +414,8 @@ class SpeedTestEngine {
                     liveMbps = (total - oldest.second) * 8.0 / (spanSec * 1_000_000.0)
                 }
 
+                if (now >= warmupTargetNs && liveMbps > peakMbps) peakMbps = liveMbps
+
                 windowBytes = total
                 windowEndNs = now
 
@@ -437,6 +440,6 @@ class SpeedTestEngine {
             measuredBytes * 8.0 / (measuredNs / 1_000_000_000.0) / 1_000_000.0
         }
         val error = if (mbps <= 0.0) (lastError.get() ?: "no data received") else null
-        TransferResult(mbps, error)
+        TransferResult(mbps, error, peakMbps)
     }
 }

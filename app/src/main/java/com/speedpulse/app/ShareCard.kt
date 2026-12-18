@@ -49,11 +49,11 @@ object ShareCard {
         drawText(canvas, "SPEEDPULSE", cx, 140f, 64f, "#FFFFFF", bold = true)
         drawText(canvas, data.connection, cx, 200f, 36f, "#C5CEE8")
 
-        drawText(canvas, "DOWNLOAD", cx, 380f, 40f, "#00E5FF", bold = true)
+        drawText(canvas, "AVG DOWNLOAD", cx, 380f, 40f, "#00E5FF", bold = true)
         drawText(canvas, data.unit.fmt(data.download), cx, 540f, 170f, "#FFFFFF", bold = true)
         drawText(canvas, data.unit.label, cx, 610f, 44f, "#8E99C1")
 
-        drawText(canvas, "UPLOAD", cx, 760f, 40f, "#8C52FF", bold = true)
+        drawText(canvas, "AVG UPLOAD", cx, 760f, 40f, "#8C52FF", bold = true)
         drawText(canvas, data.unit.fmt(data.upload), cx, 920f, 170f, "#FFFFFF", bold = true)
         drawText(canvas, data.unit.label, cx, 990f, 44f, "#8E99C1")
 

@@ -252,6 +252,8 @@ fun SpeedTestScreen(
     var loadedPingMs by remember { mutableDoubleStateOf(0.0) }
     var gaugeScale by remember { mutableFloatStateOf(200f) }
     var errorText by remember { mutableStateOf("") }
+    var downloadPeak by remember { mutableDoubleStateOf(0.0) }
+    var uploadPeak by remember { mutableDoubleStateOf(0.0) }
     var selectedVerdict by remember { mutableIntStateOf(-1) }
     val haptic = LocalHapticFeedback.current
 
@@ -321,6 +323,8 @@ fun SpeedTestScreen(
             selectedVerdict = -1
             gaugeScale = 200f
             errorText = ""
+            downloadPeak = 0.0
+            uploadPeak = 0.0
             speedSamples.clear()
 
             stage = TestStage.PING
@@ -340,6 +344,7 @@ fun SpeedTestScreen(
                 if (speedSamples.size > 40) speedSamples.removeFirst()
             }
             val dl = dlResult.mbps
+            downloadPeak = dlResult.peakMbps
             downloadMbps = dl
 
             stage = TestStage.UPLOAD
@@ -354,6 +359,7 @@ fun SpeedTestScreen(
                 if (speedSamples.size > 40) speedSamples.removeFirst()
             }
             val ul = ulResult.mbps
+            uploadPeak = ulResult.peakMbps
             uploadMbps = ul
             loadedPingMs = maxOf(dlLoaded, ulLoaded)
             errorText = listOfNotNull(
@@ -659,6 +665,17 @@ fun SpeedTestScreen(
             }
         }
 
+        if (stage == TestStage.DONE) {
+            Text(
+                text = "Average over the test  •  Peak ↓ ${unit.fmt(downloadPeak)} ${unit.label}  ↑ ${unit.fmt(uploadPeak)} ${unit.label}",
+                color = Color(0xFF9AA6CC),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (errorText.isNotEmpty()) {
             Text(
                 text = "Couldn't measure: $errorText",
@@ -698,14 +715,14 @@ fun SpeedTestScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 MetricCard(
-                    title = "DOWNLOAD",
+                    title = "AVG DOWNLOAD",
                     value = if (downloadMbps > 0) unit.fmt(downloadMbps) else "--",
                     unit = unit.label,
                     accent = Color(0xFF00E5FF),
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
-                    title = "UPLOAD",
+                    title = "AVG UPLOAD",
                     value = if (uploadMbps > 0) unit.fmt(uploadMbps) else "--",
                     unit = unit.label,
                     accent = Color(0xFF8C52FF),

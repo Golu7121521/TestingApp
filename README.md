@@ -32,6 +32,10 @@ Accurate speed test with latency under load, use-case verdicts (streaming, calls
 
 All of these are set in `TestConfig` in `SpeedTestEngine.kt`. Increase the durations for steadier results on fast connections, or decrease them to make tests quicker.
 
+## Results
+- Download and upload values on the result screen are averages over the steady part of the test (the first 2 seconds are discarded).
+- The peak is the highest 1-second reading after warm-up. It is shown in the summary line, not as the headline.
+
 ## Real-time behaviour
 - Live speed is the number of bytes actually received or sent during the last second. It is not an estimate or an animation.
 - The gauge, graph and radar sweep all follow that measured value. When the test is idle there is no fake animation.
