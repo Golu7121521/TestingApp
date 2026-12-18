@@ -27,6 +27,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.min
 
@@ -50,6 +51,9 @@ object TestConfig {
     const val WARMUP_MS = 2_000L           // ignore TCP slow-start / TLS ramp-up at the beginning
     const val TICK_MS = 150L               // live UI update interval
 }
+
+/** Result of one direction (download or upload). error is set only when no data was measured. */
+data class TransferResult(val mbps: Double, val error: String?)
 
 data class NetworkInfo(
     val connectionType: String = "Checking...",
@@ -206,25 +210,31 @@ class SpeedTestEngine {
 
     suspend fun measureDownloadLoaded(
         onProgress: (speedMbps: Double, progress: Float) -> Unit
-    ): Pair<Double, Double> = withLoadedLatency { measureDownloadSpeed(onProgress) }
+    ): Pair<TransferResult, Double> = withLoadedLatency { measureDownloadSpeed(onProgress) }
 
     suspend fun measureUploadLoaded(
         onProgress: (speedMbps: Double, progress: Float) -> Unit
-    ): Pair<Double, Double> = withLoadedLatency { measureUploadSpeed(onProgress) }
+    ): Pair<TransferResult, Double> = withLoadedLatency { measureUploadSpeed(onProgress) }
 
     // ---------------------------------------------------------------- DOWNLOAD
 
     suspend fun measureDownloadSpeed(
         onProgress: (speedMbps: Double, progress: Float) -> Unit
-    ): Double = timedTransfer(
+    ): TransferResult = timedTransfer(
         totalMs = TestConfig.DOWNLOAD_TOTAL_MS,
         streams = TestConfig.DOWNLOAD_STREAMS,
         onProgress = onProgress
-    ) { counter, shouldStop, track -> downloadWorker(counter, shouldStop, track) }
+    ) { counter, shouldStop, track, fail -> downloadWorker(counter, shouldStop, track, fail) }
 
-    private fun downloadWorker(counter: AtomicLong, shouldStop: () -> Boolean, track: (Call) -> Unit) {
+    private fun downloadWorker(
+        counter: AtomicLong,
+        shouldStop: () -> Boolean,
+        track: (Call) -> Unit,
+        fail: (String) -> Unit
+    ) {
         val url = "https://${TestConfig.SERVER_HOST}/__down?bytes=${TestConfig.DOWNLOAD_CHUNK_BYTES}"
         val buffer = ByteArray(256 * 1024)
+        var backoffMs = 200L
         while (!shouldStop()) {
             val request = Request.Builder()
                 .url(url)
@@ -233,16 +243,17 @@ class SpeedTestEngine {
                 .build()
             val call = client.newCall(request)
             track(call)
-            var ok = true
+
+            var problem: String? = null
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        ok = false
+                        problem = "HTTP ${response.code}"
                         return@use
                     }
                     val input = response.body?.byteStream()
                     if (input == null) {
-                        ok = false
+                        problem = "empty response"
                         return@use
                     }
                     while (!shouldStop()) {
@@ -251,10 +262,20 @@ class SpeedTestEngine {
                         counter.addAndGet(n.toLong())
                     }
                 }
-            } catch (_: IOException) {
-                ok = false   // includes our own cancel() at the end of the test
+            } catch (e: IOException) {
+                if (!shouldStop()) problem = e.message ?: "network error"
             }
-            if (!ok) break
+
+            val p = problem
+            if (p == null) {
+                backoffMs = 200L
+            } else {
+                // Report the real error and retry with back-off instead of silently giving up.
+                fail(p)
+                if (shouldStop()) break
+                Thread.sleep(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(2000L)
+            }
         }
     }
 
@@ -262,25 +283,44 @@ class SpeedTestEngine {
 
     suspend fun measureUploadSpeed(
         onProgress: (speedMbps: Double, progress: Float) -> Unit
-    ): Double = timedTransfer(
+    ): TransferResult = timedTransfer(
         totalMs = TestConfig.UPLOAD_TOTAL_MS,
         streams = TestConfig.UPLOAD_STREAMS,
         onProgress = onProgress
-    ) { counter, shouldStop, track -> uploadWorker(counter, shouldStop, track) }
+    ) { counter, shouldStop, track, fail -> uploadWorker(counter, shouldStop, track, fail) }
 
-    private fun uploadWorker(counter: AtomicLong, shouldStop: () -> Boolean, track: (Call) -> Unit) {
+    private fun uploadWorker(
+        counter: AtomicLong,
+        shouldStop: () -> Boolean,
+        track: (Call) -> Unit,
+        fail: (String) -> Unit
+    ) {
         val url = "https://${TestConfig.SERVER_HOST}/__up"
+        var backoffMs = 200L
         while (!shouldStop()) {
             val body = CountingUploadBody(TestConfig.UPLOAD_CHUNK_BYTES.toLong(), counter, shouldStop)
             val call = client.newCall(Request.Builder().url(url).post(body).build())
             track(call)
-            var ok = true
+
+            var problem: String? = null
             try {
-                call.execute().use { response -> ok = response.isSuccessful }
-            } catch (_: IOException) {
-                ok = false
+                call.execute().use { response ->
+                    if (!response.isSuccessful) problem = "HTTP ${response.code}"
+                    Unit
+                }
+            } catch (e: IOException) {
+                if (!shouldStop()) problem = e.message ?: "network error"
             }
-            if (!ok) break
+
+            val p = problem
+            if (p == null) {
+                backoffMs = 200L
+            } else {
+                fail(p)
+                if (shouldStop()) break
+                Thread.sleep(backoffMs)
+                backoffMs = (backoffMs * 2).coerceAtMost(2000L)
+            }
         }
     }
 
@@ -311,40 +351,44 @@ class SpeedTestEngine {
     /**
      * Runs [streams] parallel workers for a fixed [totalMs] window.
      *
-     * - The first WARMUP_MS are discarded (TCP slow-start, TLS handshake, buffer fill).
-     * - The final number is bytes / time over the steady-state window only.
-     * - Live values are a smoothed instantaneous rate, sampled every TICK_MS.
+     * - Live value: bytes actually moved during the last 1 second (sliding window), sampled every TICK_MS.
+     * - Final value: bytes / time over the steady-state window, after the first WARMUP_MS are discarded.
      */
     private suspend fun timedTransfer(
         totalMs: Long,
         streams: Int,
         onProgress: (speedMbps: Double, progress: Float) -> Unit,
-        worker: (AtomicLong, () -> Boolean, (Call) -> Unit) -> Unit
-    ): Double = withContext(Dispatchers.IO) {
+        worker: (AtomicLong, () -> Boolean, (Call) -> Unit, (String) -> Unit) -> Unit
+    ): TransferResult = withContext(Dispatchers.IO) {
         val bytes = AtomicLong(0L)
         val stop = AtomicBoolean(false)
         val calls = CopyOnWriteArrayList<Call>()
+        val lastError = AtomicReference<String?>(null)
 
         val startNs = System.nanoTime()
         val warmupTargetNs = startNs + TestConfig.WARMUP_MS * 1_000_000L
         val deadlineNs = startNs + totalMs * 1_000_000L
         val shouldStop: () -> Boolean = { stop.get() || System.nanoTime() >= deadlineNs }
 
+        val recent = ArrayDeque<Pair<Long, Long>>()   // (time ns, cumulative bytes) for the last second
+        var liveMbps = 0.0
         var warmupBytes = -1L
         var warmupNs = 0L
         var windowBytes = 0L
         var windowEndNs = startNs
-        var smoothed = 0.0
-        var lastNs = startNs
-        var lastBytes = 0L
 
         coroutineScope {
             val jobs = List(streams) {
                 launch(Dispatchers.IO) {
                     try {
-                        worker(bytes, shouldStop) { call -> calls.add(call) }
+                        worker(
+                            bytes,
+                            shouldStop,
+                            { call -> calls.add(call) },
+                            { message -> lastError.set(message) }
+                        )
                     } catch (_: Exception) {
-                        // A failing stream just stops contributing; others keep going.
+                        // A failing stream only stops contributing; the others keep going.
                     }
                 }
             }
@@ -359,21 +403,23 @@ class SpeedTestEngine {
                     warmupNs = now
                 }
 
-                val stopping = shouldStop()
-
-                val dt = (now - lastNs) / 1_000_000_000.0
-                if (dt > 0) {
-                    val instMbps = (total - lastBytes) * 8.0 / (dt * 1_000_000.0)
-                    smoothed = if (smoothed == 0.0) instMbps else smoothed * 0.7 + instMbps * 0.3
+                recent.addLast(Pair(now, total))
+                while (recent.size > 2 && now - recent.first().first > 1_000_000_000L) {
+                    recent.removeFirst()
                 }
-                lastNs = now
-                lastBytes = total
+                val oldest = recent.first()
+                val spanSec = (now - oldest.first) / 1_000_000_000.0
+                if (spanSec >= 0.3) {
+                    liveMbps = (total - oldest.second) * 8.0 / (spanSec * 1_000_000.0)
+                }
+
                 windowBytes = total
                 windowEndNs = now
 
+                val stopping = shouldStop()
                 val progress = ((now - startNs).toDouble() / (totalMs * 1_000_000.0))
                     .toFloat().coerceIn(0f, 1f)
-                withContext(Dispatchers.Main) { onProgress(smoothed, progress) }
+                withContext(Dispatchers.Main) { onProgress(liveMbps, progress) }
 
                 if (stopping) break
             }
@@ -385,10 +431,12 @@ class SpeedTestEngine {
 
         val measuredBytes = windowBytes - (if (warmupBytes >= 0) warmupBytes else 0L)
         val measuredNs = windowEndNs - (if (warmupBytes >= 0) warmupNs else startNs)
-        if (measuredBytes <= 0 || measuredNs <= 0) {
+        val mbps = if (measuredBytes <= 0 || measuredNs <= 0) {
             0.0
         } else {
             measuredBytes * 8.0 / (measuredNs / 1_000_000_000.0) / 1_000_000.0
         }
+        val error = if (mbps <= 0.0) (lastError.get() ?: "no data received") else null
+        TransferResult(mbps, error)
     }
 }

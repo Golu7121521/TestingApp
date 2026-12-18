@@ -32,6 +32,11 @@ Accurate speed test with latency under load, use-case verdicts (streaming, calls
 
 All of these are set in `TestConfig` in `SpeedTestEngine.kt`. Increase the durations for steadier results on fast connections, or decrease them to make tests quicker.
 
+## Real-time behaviour
+- Live speed is the number of bytes actually received or sent during the last second. It is not an estimate or an animation.
+- The gauge, graph and radar sweep all follow that measured value. When the test is idle there is no fake animation.
+- If a download or upload stream fails (for example HTTP 429 from the server), the app retries with back-off and shows the real error under the cards, instead of silently showing "--".
+
 ## Data usage
 A test transfers as much data as the link can carry during the test window. On a fast 5G or fibre link (~800 Mbps) one test can use roughly 1 GB or more (download plus upload). Use a Wi-Fi network or a data plan with room when testing very fast links. Shorter durations are set in `TestConfig`.
 

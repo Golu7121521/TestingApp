@@ -50,6 +50,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -249,6 +251,7 @@ fun SpeedTestScreen(
     var progress by remember { mutableFloatStateOf(0f) }
     var loadedPingMs by remember { mutableDoubleStateOf(0.0) }
     var gaugeScale by remember { mutableFloatStateOf(200f) }
+    var errorText by remember { mutableStateOf("") }
     var selectedVerdict by remember { mutableIntStateOf(-1) }
     val haptic = LocalHapticFeedback.current
 
@@ -271,7 +274,7 @@ fun SpeedTestScreen(
 
     val animatedSpeed by animateFloatAsState(
         targetValue = currentGaugeMbps.toFloat(),
-        animationSpec = tween(durationMillis = 320, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "speed_anim"
     )
 
@@ -288,25 +291,21 @@ fun SpeedTestScreen(
         label = "color_anim"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "fx")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = if (isRunning) 1.08f else 1.02f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse_scale"
-    )
-    val radarRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(3000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "radar_rot"
-    )
+    // Animations follow the real measured speed (0 when idle), not a fixed loop.
+    val speedNorm = (animatedSpeed / gaugeScale).coerceIn(0f, 1f)
+    val latestSpeedNorm by rememberUpdatedState(speedNorm)
+    val radarAngle = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(isRunning) {
+        if (!isRunning) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            val now = withFrameNanos { it }
+            val dt = (now - last) / 1_000_000_000f
+            last = now
+            // Sweep speed: 60 deg/s when slow, up to 360 deg/s at the top of the scale.
+            radarAngle.floatValue = (radarAngle.floatValue + dt * (60f + 300f * latestSpeedNorm)) % 360f
+        }
+    }
 
     fun startTest() {
         if (isRunning) return
@@ -321,6 +320,7 @@ fun SpeedTestScreen(
             loadedPingMs = 0.0
             selectedVerdict = -1
             gaugeScale = 200f
+            errorText = ""
             speedSamples.clear()
 
             stage = TestStage.PING
@@ -332,28 +332,34 @@ fun SpeedTestScreen(
             jitterMs = j
 
             stage = TestStage.DOWNLOAD
-            val (dl, dlLoaded) = engine.measureDownloadLoaded { mbps, prog ->
+            val (dlResult, dlLoaded) = engine.measureDownloadLoaded { mbps, prog ->
                 currentGaugeMbps = mbps
                 downloadMbps = mbps
                 progress = prog
                 speedSamples.add(mbps.toFloat())
                 if (speedSamples.size > 40) speedSamples.removeFirst()
             }
+            val dl = dlResult.mbps
             downloadMbps = dl
 
             stage = TestStage.UPLOAD
             currentGaugeMbps = 0.0
             progress = 0f
             speedSamples.clear()
-            val (ul, ulLoaded) = engine.measureUploadLoaded { mbps, prog ->
+            val (ulResult, ulLoaded) = engine.measureUploadLoaded { mbps, prog ->
                 currentGaugeMbps = mbps
                 uploadMbps = mbps
                 progress = prog
                 speedSamples.add(mbps.toFloat())
                 if (speedSamples.size > 40) speedSamples.removeFirst()
             }
+            val ul = ulResult.mbps
             uploadMbps = ul
             loadedPingMs = maxOf(dlLoaded, ulLoaded)
+            errorText = listOfNotNull(
+                dlResult.error?.let { "Download: $it" },
+                ulResult.error?.let { "Upload: $it" }
+            ).joinToString(" • ")
 
             progress = 1f
             if (dl <= 0.0 && ul <= 0.0) {
@@ -477,7 +483,7 @@ fun SpeedTestScreen(
         ) {
             if (isRunning) {
                 RadarRing(
-                    rotation = radarRotation,
+                    rotation = radarAngle.floatValue,
                     accentColor = activeColor,
                     modifier = Modifier.size(248.dp)
                 )
@@ -653,6 +659,17 @@ fun SpeedTestScreen(
             }
         }
 
+        if (errorText.isNotEmpty()) {
+            Text(
+                text = "Couldn't measure: $errorText",
+                color = Color(0xFFFF6E6E),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Column(
             modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -701,7 +718,7 @@ fun SpeedTestScreen(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(96.dp)
-                .scale(pulseScale)
+                .scale((1f + 0.04f * speedNorm))
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
