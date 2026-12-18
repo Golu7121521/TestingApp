@@ -1,9 +1,12 @@
 package com.speedpulse.app
 
 import android.content.Intent
+import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -27,6 +30,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -64,6 +69,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,12 +85,18 @@ enum class TestStage(val label: String) {
     PING("Measuring Ping & Jitter..."),
     DOWNLOAD("Testing Download Speed..."),
     UPLOAD("Testing Upload Speed..."),
-    DONE("Speed Test Complete")
+    DONE("Speed Test Complete"),
+    FAILED("Test failed. Check your connection")
 }
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Status bar is 70% transparent: a dark tint at 30% opacity over the app's gradient.
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.argb(77, 7, 11, 26)),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        )
         setContent {
             Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -115,6 +127,7 @@ fun SpeedPulseApp() {
                     colors = listOf(Color(0xFF070B1A), Color(0xFF101733), Color(0xFF070B1A))
                 )
             )
+            .statusBarsPadding()
     ) {
         Box(modifier = Modifier.weight(1f)) {
             if (selectedTab == 0) {
@@ -141,6 +154,7 @@ fun SpeedPulseApp() {
                 .fillMaxWidth()
                 .background(Color(0xFF0C1228))
                 .border(1.dp, Color(0xFF1A2345), RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp))
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceEvenly
         ) {
@@ -207,6 +221,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
     var progress by remember { mutableFloatStateOf(0f) }
 
     val speedSamples = remember { mutableStateListOf<Float>() }
+    val methodText = remember { engine.methodSummary() }
 
     LaunchedEffect(Unit) {
         networkInfo = engine.fetchNetworkInfo(context)
@@ -226,6 +241,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             TestStage.DOWNLOAD -> Color(0xFF00E5FF)
             TestStage.UPLOAD -> Color(0xFF8C52FF)
             TestStage.DONE -> Color(0xFF00E676)
+            TestStage.FAILED -> Color(0xFFFF6E6E)
             TestStage.IDLE -> Color(0xFF00E5FF)
         },
         animationSpec = tween(400),
@@ -295,8 +311,16 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             }
             uploadMbps = ul
 
-            currentGaugeMbps = 0.0
             progress = 1f
+            if (dl <= 0.0 && ul <= 0.0) {
+                // Nothing got through: don't save a bogus 0/0 record.
+                currentGaugeMbps = 0.0
+                stage = TestStage.FAILED
+                return@launch
+            }
+
+            // Show the final download figure on the gauge instead of resetting it to 0.
+            currentGaugeMbps = dl
             stage = TestStage.DONE
 
             onTestSaved(
@@ -314,8 +338,8 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
 
     fun shareResult() {
         val text = "SpeedPulse Test Result\n" +
-            "Connection: ${networkInfo.connectionType}\n" +
-            "Ping: ${String.format("%.0f", pingMs)} ms\n" +
+            "Connection: ${networkInfo.connectionType} (${networkInfo.isp})\n" +
+            "Ping: ${String.format("%.1f", pingMs)} ms\n" +
             "Jitter: ${String.format("%.1f", jitterMs)} ms\n" +
             "Download: ${String.format("%.1f", downloadMbps)} Mbps\n" +
             "Upload: ${String.format("%.1f", uploadMbps)} Mbps"
@@ -442,6 +466,17 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             }
         }
 
+        if (stage == TestStage.FAILED) {
+            Text(
+                text = "Couldn't reach the test server. Check your connection and tap RETRY.",
+                color = Color(0xFFFF6E6E),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         if (stage == TestStage.DONE) {
             val rating = when {
                 downloadMbps >= 100 -> "EXCELLENT • 4K Streaming & Gaming"
@@ -477,6 +512,13 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
+            Text(
+                text = methodText,
+                color = Color(0xFF6F7BA3),
+                fontSize = 9.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         Column(
@@ -489,7 +531,7 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             ) {
                 MetricCard(
                     title = "PING",
-                    value = if (pingMs > 0) String.format("%.0f", pingMs) else "--",
+                    value = if (pingMs > 0) String.format("%.1f", pingMs) else "--",
                     unit = "ms",
                     accent = Color(0xFFFFB74D),
                     modifier = Modifier.weight(1f)
@@ -540,11 +582,11 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             Text(
                 text = when {
                     isRunning -> "..."
-                    stage == TestStage.DONE -> "RETRY"
+                    stage == TestStage.DONE || stage == TestStage.FAILED -> "RETRY"
                     else -> "GO"
                 },
                 color = Color.White,
-                fontSize = if (stage == TestStage.DONE) 18.sp else 24.sp,
+                fontSize = if (stage == TestStage.DONE || stage == TestStage.FAILED) 18.sp else 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 letterSpacing = 2.sp
             )
@@ -633,7 +675,7 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
                         ) {
                             HistoryStat("DOWN", "${String.format("%.1f", item.downloadMbps)} Mbps", Color(0xFF00E5FF))
                             HistoryStat("UP", "${String.format("%.1f", item.uploadMbps)} Mbps", Color(0xFF8C52FF))
-                            HistoryStat("PING", "${String.format("%.0f", item.pingMs)} ms", Color(0xFFFFB74D))
+                            HistoryStat("PING", "${String.format("%.1f", item.pingMs)} ms", Color(0xFFFFB74D))
                             HistoryStat("JIT", "${String.format("%.1f", item.jitterMs)} ms", Color(0xFFFF8A65))
                         }
                     }
