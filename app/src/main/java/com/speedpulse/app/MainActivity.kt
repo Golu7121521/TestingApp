@@ -313,16 +313,11 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
     }
 
     fun shareResult() {
-        val text = "SpeedPulse Test Result
-" +
-            "Connection: ${networkInfo.connectionType}
-" +
-            "Ping: ${String.format("%.0f", pingMs)} ms
-" +
-            "Jitter: ${String.format("%.1f", jitterMs)} ms
-" +
-            "Download: ${String.format("%.1f", downloadMbps)} Mbps
-" +
+        val text = "SpeedPulse Test Result\n" +
+            "Connection: ${networkInfo.connectionType}\n" +
+            "Ping: ${String.format("%.0f", pingMs)} ms\n" +
+            "Jitter: ${String.format("%.1f", jitterMs)} ms\n" +
+            "Download: ${String.format("%.1f", downloadMbps)} Mbps\n" +
             "Upload: ${String.format("%.1f", uploadMbps)} Mbps"
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -598,8 +593,7 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "No tests recorded yet.
-Run a speed test to see results here.",
+                    text = "No tests recorded yet.\nRun a speed test to see results here.",
                     color = Color(0xFF7B87B0),
                     fontSize = 14.sp
                 )
