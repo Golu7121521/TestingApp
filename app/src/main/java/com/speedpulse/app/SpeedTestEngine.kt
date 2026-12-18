@@ -39,11 +39,11 @@ object TestConfig {
 
     const val PING_SAMPLES = 12            // first sample is a warm-up and is discarded
 
-    const val DOWNLOAD_STREAMS = 4         // parallel TCP connections (like real speed-test apps)
+    const val DOWNLOAD_STREAMS = 8         // parallel TCP connections; more needed to fill fast (5G / fibre) links
     const val DOWNLOAD_TOTAL_MS = 12_000L
     const val DOWNLOAD_CHUNK_BYTES = 10_000_000
 
-    const val UPLOAD_STREAMS = 4
+    const val UPLOAD_STREAMS = 6
     const val UPLOAD_TOTAL_MS = 10_000L
     const val UPLOAD_CHUNK_BYTES = 4_000_000
 
@@ -224,7 +224,7 @@ class SpeedTestEngine {
 
     private fun downloadWorker(counter: AtomicLong, shouldStop: () -> Boolean, track: (Call) -> Unit) {
         val url = "https://${TestConfig.SERVER_HOST}/__down?bytes=${TestConfig.DOWNLOAD_CHUNK_BYTES}"
-        val buffer = ByteArray(64 * 1024)
+        val buffer = ByteArray(256 * 1024)
         while (!shouldStop()) {
             val request = Request.Builder()
                 .url(url)

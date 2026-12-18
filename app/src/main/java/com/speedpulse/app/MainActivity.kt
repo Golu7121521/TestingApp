@@ -248,8 +248,17 @@ fun SpeedTestScreen(
     var uploadMbps by remember { mutableDoubleStateOf(0.0) }
     var progress by remember { mutableFloatStateOf(0f) }
     var loadedPingMs by remember { mutableDoubleStateOf(0.0) }
+    var gaugeScale by remember { mutableFloatStateOf(200f) }
     var selectedVerdict by remember { mutableIntStateOf(-1) }
     val haptic = LocalHapticFeedback.current
+
+    // Grow the gauge scale as speed rises, so fast links (e.g. 5G at ~800 Mbps) don't pin the needle.
+    LaunchedEffect(currentGaugeMbps) {
+        if (currentGaugeMbps > gaugeScale * 0.95) {
+            gaugeScale = listOf(500f, 1000f, 2500f, 5000f)
+                .firstOrNull { currentGaugeMbps <= it * 0.95 } ?: 10000f
+        }
+    }
 
     val speedSamples = remember { mutableStateListOf<Float>() }
     val methodText = remember { engine.methodSummary() }
@@ -311,6 +320,7 @@ fun SpeedTestScreen(
             progress = 0f
             loadedPingMs = 0.0
             selectedVerdict = -1
+            gaugeScale = 200f
             speedSamples.clear()
 
             stage = TestStage.PING
@@ -473,6 +483,7 @@ fun SpeedTestScreen(
                 )
             }
             SpeedometerGauge(
+                maxSpeed = gaugeScale,
                 speedMbps = animatedSpeed,
                 accentColor = activeColor,
                 modifier = Modifier.fillMaxSize()
@@ -1049,9 +1060,9 @@ fun LiveSpeedGraph(samples: List<Float>, lineColor: Color, modifier: Modifier = 
 fun SpeedometerGauge(
     speedMbps: Float,
     accentColor: Color,
+    maxSpeed: Float = 200f,
     modifier: Modifier = Modifier
 ) {
-    val maxSpeed = 200f
     val normalized = min(speedMbps / maxSpeed, 1f)
     val startAngle = 140f
     val sweepAngle = 260f

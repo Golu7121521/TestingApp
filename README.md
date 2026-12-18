@@ -32,5 +32,8 @@ Accurate speed test with latency under load, use-case verdicts (streaming, calls
 
 All of these are set in `TestConfig` in `SpeedTestEngine.kt`. Increase the durations for steadier results on fast connections, or decrease them to make tests quicker.
 
+## Data usage
+A test transfers as much data as the link can carry during the test window. On a fast 5G or fibre link (~800 Mbps) one test can use roughly 1 GB or more (download plus upload). Use a Wi-Fi network or a data plan with room when testing very fast links. Shorter durations are set in `TestConfig`.
+
 ## Build
 Pushes to `main` or `master` trigger `.github/workflows/build.yml`, which builds the arm64-v8a debug APK and publishes it as a GitHub Release.
