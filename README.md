@@ -21,6 +21,7 @@ Accurate speed test with latency under load, use-case verdicts (streaming, calls
 - History summary card (average and best values) and a trend chart of the last 20 tests.
 - Export history as CSV from the History tab.
 - Haptic feedback when a test completes.
+- Speed unit defaults to MB/s (megabytes per second). A toggle on the main screen switches to Mbps, and the choice is remembered.
 - Shareable result card (PNG) with your speeds and the download link.
 - In-app update notice when a newer GitHub release exists.
 

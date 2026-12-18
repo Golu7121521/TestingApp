@@ -18,7 +18,8 @@ data class ShareData(
     val ping: Double,
     val loadedPing: Double,
     val bloatGrade: String,
-    val rating: String
+    val rating: String,
+    val unit: SpeedUnit
 )
 
 /** Draws a 4:5 result card (Instagram/WhatsApp friendly) and saves it to the app cache. */
@@ -49,12 +50,12 @@ object ShareCard {
         drawText(canvas, data.connection, cx, 200f, 36f, "#C5CEE8")
 
         drawText(canvas, "DOWNLOAD", cx, 380f, 40f, "#00E5FF", bold = true)
-        drawText(canvas, "%.1f".format(data.download), cx, 540f, 170f, "#FFFFFF", bold = true)
-        drawText(canvas, "Mbps", cx, 610f, 44f, "#8E99C1")
+        drawText(canvas, data.unit.fmt(data.download), cx, 540f, 170f, "#FFFFFF", bold = true)
+        drawText(canvas, data.unit.label, cx, 610f, 44f, "#8E99C1")
 
         drawText(canvas, "UPLOAD", cx, 760f, 40f, "#8C52FF", bold = true)
-        drawText(canvas, "%.1f".format(data.upload), cx, 920f, 170f, "#FFFFFF", bold = true)
-        drawText(canvas, "Mbps", cx, 990f, 44f, "#8E99C1")
+        drawText(canvas, data.unit.fmt(data.upload), cx, 920f, 170f, "#FFFFFF", bold = true)
+        drawText(canvas, data.unit.label, cx, 990f, 44f, "#8E99C1")
 
         drawText(
             canvas,

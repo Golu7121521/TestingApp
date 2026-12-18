@@ -121,6 +121,7 @@ fun SpeedPulseApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     val context = LocalContext.current
     val history = remember { mutableStateListOf<SpeedTestRecord>() }
+    var unit by remember { mutableStateOf(SpeedUnit.load(context)) }
     var update by remember { mutableStateOf<UpdateChecker.Update?>(null) }
 
     LaunchedEffect(Unit) {
@@ -147,6 +148,12 @@ fun SpeedPulseApp() {
         Box(modifier = Modifier.weight(1f)) {
             if (selectedTab == 0) {
                 SpeedTestScreen(
+                    unit = unit,
+                    onToggleUnit = {
+                        val next = unit.toggled()
+                        next.save(context)
+                        unit = next
+                    },
                     onTestSaved = { record ->
                         HistoryStorage.saveRecord(context, record)
                         history.add(0, record)
@@ -156,6 +163,7 @@ fun SpeedPulseApp() {
             } else {
                 HistoryScreen(
                     records = history,
+                    unit = unit,
                     onClear = {
                         HistoryStorage.clearAll(context)
                         history.clear()
@@ -222,7 +230,11 @@ fun NavTabItem(title: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
+fun SpeedTestScreen(
+    unit: SpeedUnit,
+    onToggleUnit: () -> Unit,
+    onTestSaved: (SpeedTestRecord) -> Unit
+) {
     val context = LocalContext.current
     val engine = remember { SpeedTestEngine() }
     val scope = rememberCoroutineScope()
@@ -371,14 +383,13 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                 ping = pingMs,
                 loadedPing = loadedPingMs,
                 bloatGrade = bloat.grade,
-                rating = ratingText(downloadMbps)
+                rating = ratingText(downloadMbps),
+                unit = unit
             )
         )
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
-        val caption = String.format(
-            "My internet: ↓ %.1f Mbps  ↑ %.1f Mbps  ping %.1f ms.\nTest yours free: %s",
-            downloadMbps, uploadMbps, pingMs, AppLinks.RELEASES_PAGE
-        )
+        val caption = "My internet: ↓ ${unit.fmt(downloadMbps)} ${unit.label}  ↑ ${unit.fmt(uploadMbps)} ${unit.label}  ping ${String.format("%.1f", pingMs)} ms.\nTest yours free: ${AppLinks.RELEASES_PAGE}"
+
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "image/png"
             putExtra(Intent.EXTRA_STREAM, uri)
@@ -435,6 +446,19 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
                 color = Color(0xFF7B87B0),
                 fontSize = 10.sp
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Unit: ${unit.label}  ⇄",
+                color = Color(0xFF00E5FF),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF00E5FF).copy(alpha = 0.12f))
+                    .border(1.dp, Color(0xFF00E5FF).copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .clickable { onToggleUnit() }
+                    .padding(horizontal = 12.dp, vertical = 5.dp)
+            )
         }
 
         Box(
@@ -455,13 +479,13 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             )
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    text = String.format("%.1f", animatedSpeed),
+                    text = unit.fmt(animatedSpeed.toDouble()),
                     color = Color.White,
                     fontSize = 48.sp,
                     fontWeight = FontWeight.ExtraBold
                 )
                 Text(
-                    text = "Mbps",
+                    text = unit.label,
                     color = Color(0xFF8E99C1),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
@@ -647,15 +671,15 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
             ) {
                 MetricCard(
                     title = "DOWNLOAD",
-                    value = if (downloadMbps > 0) String.format("%.1f", downloadMbps) else "--",
-                    unit = "Mbps",
+                    value = if (downloadMbps > 0) unit.fmt(downloadMbps) else "--",
+                    unit = unit.label,
                     accent = Color(0xFF00E5FF),
                     modifier = Modifier.weight(1f)
                 )
                 MetricCard(
                     title = "UPLOAD",
-                    value = if (uploadMbps > 0) String.format("%.1f", uploadMbps) else "--",
-                    unit = "Mbps",
+                    value = if (uploadMbps > 0) unit.fmt(uploadMbps) else "--",
+                    unit = unit.label,
                     accent = Color(0xFF8C52FF),
                     modifier = Modifier.weight(1f)
                 )
@@ -692,7 +716,12 @@ fun SpeedTestScreen(onTestSaved: (SpeedTestRecord) -> Unit) {
 }
 
 @Composable
-fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit, onExport: () -> Unit) {
+fun HistoryScreen(
+    records: List<SpeedTestRecord>,
+    unit: SpeedUnit,
+    onClear: () -> Unit,
+    onExport: () -> Unit
+) {
     val summary = Insights.summarize(records)
 
     Column(
@@ -736,7 +765,7 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit, onExport:
             }
         } else {
             if (summary != null) {
-                SummaryCard(summary)
+                SummaryCard(summary, unit)
                 Spacer(modifier = Modifier.height(12.dp))
             }
             TrendCard(records)
@@ -777,8 +806,8 @@ fun HistoryScreen(records: List<SpeedTestRecord>, onClear: () -> Unit, onExport:
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            HistoryStat("DOWN", "${String.format("%.1f", item.downloadMbps)} Mbps", Color(0xFF00E5FF))
-                            HistoryStat("UP", "${String.format("%.1f", item.uploadMbps)} Mbps", Color(0xFF8C52FF))
+                            HistoryStat("DOWN", "${unit.fmt(item.downloadMbps)} ${unit.label}", Color(0xFF00E5FF))
+                            HistoryStat("UP", "${unit.fmt(item.uploadMbps)} ${unit.label}", Color(0xFF8C52FF))
                             HistoryStat("PING", "${String.format("%.1f", item.pingMs)} ms", Color(0xFFFFB74D))
                             HistoryStat("LOADED", "${String.format("%.0f", item.loadedPingMs)} ms", Color(0xFFFF8A65))
                         }
@@ -805,7 +834,7 @@ fun ActionChip(text: String, color: Color, onClick: () -> Unit) {
 }
 
 @Composable
-fun SummaryCard(summary: HistorySummary) {
+fun SummaryCard(summary: HistorySummary, unit: SpeedUnit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -826,14 +855,14 @@ fun SummaryCard(summary: HistorySummary) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            HistoryStat("AVG DL", String.format("%.1f", summary.avgDownload), Color(0xFF00E5FF))
-            HistoryStat("BEST DL", String.format("%.1f", summary.bestDownload), Color(0xFF00E676))
-            HistoryStat("AVG UL", String.format("%.1f", summary.avgUpload), Color(0xFF8C52FF))
+            HistoryStat("AVG DL", unit.fmt(summary.avgDownload), Color(0xFF00E5FF))
+            HistoryStat("BEST DL", unit.fmt(summary.bestDownload), Color(0xFF00E676))
+            HistoryStat("AVG UL", unit.fmt(summary.avgUpload), Color(0xFF8C52FF))
             HistoryStat("BEST PING", String.format("%.1f", summary.bestPing), Color(0xFFFFB74D))
         }
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Speeds in Mbps • ping in ms",
+            text = "Speeds in ${unit.label} • ping in ms",
             color = Color(0xFF6F7BA3),
             fontSize = 9.sp
         )
