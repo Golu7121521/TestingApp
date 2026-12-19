@@ -4,8 +4,7 @@
 /.idea
 .DS_Store
 /build
-/app/build
 /captures
 .externalNativeBuild
 .cxx
-release_apk/
+app/build

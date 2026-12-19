@@ -1,1 +1,2 @@
-# ProGuard rules for Speed Tester
+# Keep standard rules for NetPulse SpeedTester
+-keepattributes *Annotation*

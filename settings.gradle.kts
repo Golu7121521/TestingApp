@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "SpeedTester"
+rootProject.name = "NetPulseSpeedTester"
 include(":app")

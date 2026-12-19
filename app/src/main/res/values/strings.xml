@@ -1,21 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Speed Tester</string>
-    <string name="status_ready">Tap Start to test your connection</string>
-    <string name="status_ping">Testing Ping...</string>
-    <string name="status_download">Testing Download Speed...</string>
-    <string name="status_upload">Testing Upload Speed...</string>
-    <string name="status_done">Speed Test Complete</string>
-    <string name="status_stopped">Test Stopped</string>
-    <string name="status_no_internet">No internet connection</string>
-    <string name="status_error">Test failed. Please try again.</string>
-    <string name="btn_start">START TEST</string>
-    <string name="btn_stop">STOP TEST</string>
-    <string name="label_ping">PING</string>
-    <string name="label_download">DOWNLOAD</string>
-    <string name="label_upload">UPLOAD</string>
-    <string name="unit_mbps">Mbps</string>
-    <string name="unit_ms">ms</string>
-    <string name="default_value">--</string>
-    <string name="default_speed">0.0</string>
+    <string name="app_name">NetPulse SpeedTest</string>
 </resources>
