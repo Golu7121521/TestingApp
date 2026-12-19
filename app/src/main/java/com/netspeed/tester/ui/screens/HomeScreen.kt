@@ -1,7 +1,12 @@
 package com.netspeed.tester.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,62 +17,59 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
-import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ErrorOutline
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
-import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.netspeed.tester.model.NetworkStatus
 import com.netspeed.tester.model.SpeedTestUiState
 import com.netspeed.tester.model.SpeedUnit
-import com.netspeed.tester.ui.components.MetricResultCard
-import com.netspeed.tester.ui.components.SpeedometerGauge
-import com.netspeed.tester.ui.theme.BrightBlueAccent
+import com.netspeed.tester.model.TestPhase
+import com.netspeed.tester.ui.components.BentoSpeedCard
+import com.netspeed.tester.ui.components.CompactLatencyTile
+import com.netspeed.tester.ui.components.LiveThroughputSparkline
+import com.netspeed.tester.ui.components.TelemetrySpeedometer
 import com.netspeed.tester.ui.theme.CyanSecondary
 import com.netspeed.tester.ui.theme.ElectricBlue
+import com.netspeed.tester.ui.theme.ErrorCoral
 import com.netspeed.tester.ui.theme.SuccessGreen
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     uiState: SpeedTestUiState,
@@ -78,279 +80,346 @@ fun HomeScreen(
     onOpenHistory: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            imageVector = Icons.Rounded.Speed,
-                            contentDescription = "NetSpeed Logo",
-                            tint = ElectricBlue,
-                            modifier = Modifier.size(28.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Text(
-                            text = "NetSpeed",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = onOpenHistory) {
-                        Icon(
-                            imageVector = Icons.Rounded.History,
-                            contentDescription = "Test History"
-                        )
-                    }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(
-                            imageVector = Icons.Rounded.Settings,
-                            contentDescription = "Settings"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                )
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // Custom Floating Header Bar
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Network Information Card
-            NetworkInfoCard(networkStatus = networkStatus)
-
-            // Main Speedometer & Control Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.linearGradient(listOf(ElectricBlue, CyanSecondary))
+                        ),
+                    contentAlignment = Alignment.Center
                 ) {
-                    SpeedometerGauge(
-                        bytesPerSecond = uiState.currentLiveBytesPerSec,
-                        unit = speedUnit,
-                        phase = uiState.phase
+                    Icon(
+                        imageVector = Icons.Rounded.Bolt,
+                        contentDescription = "NetSpeed",
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
                     )
+                }
+                Column {
+                    Text(
+                        text = "NetSpeed",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Text(
+                        text = "REAL-TIME TELEMETRY",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = CyanSecondary
+                    )
+                }
+            }
 
-                    AnimatedVisibility(visible = uiState.isRunning) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 12.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = onOpenHistory) {
+                    Icon(
+                        imageVector = Icons.Rounded.History,
+                        contentDescription = "History",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = "Settings",
+                        tint = MaterialTheme.colorScheme.onBackground
+                    )
+                }
+            }
+        }
+
+        // Live Network Status Pill Banner
+        NetworkStatusRibbon(networkStatus = networkStatus)
+
+        // Hero Telemetry Dashboard Card
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                // Phase Stepper Pills
+                PhaseStepperBar(currentPhase = uiState.phase)
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Precision Dial Gauge
+                TelemetrySpeedometer(
+                    bytesPerSecond = uiState.currentLiveBytesPerSec,
+                    unit = speedUnit,
+                    phase = uiState.phase
+                )
+
+                // Status & Live Sparkline
+                Text(
+                    text = uiState.phase.statusText,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = when (uiState.phase) {
+                        TestPhase.COMPLETED -> SuccessGreen
+                        TestPhase.ERROR -> ErrorCoral
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                LiveThroughputSparkline(
+                    samplesBytesPerSec = uiState.liveSamplesBytesPerSec,
+                    lineColor = if (uiState.phase == TestPhase.UPLOAD) CyanSecondary else ElectricBlue
+                )
+
+                AnimatedVisibility(visible = uiState.isRunning) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = "Testing Progress... ${(uiState.progress * 100).toInt()}%",
+                                text = "Testing Progress...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(6.dp))
-                            LinearProgressIndicator(
-                                progress = { uiState.progress },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(8.dp)
-                                    .clip(RoundedCornerShape(8.dp)),
-                                color = ElectricBlue,
-                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                strokeCap = StrokeCap.Round
+                            Text(
+                                text = "${(uiState.progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanSecondary
                             )
                         }
-                    }
-
-                    AnimatedVisibility(visible = uiState.errorMessage != null) {
-                        Row(
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LinearProgressIndicator(
+                            progress = { uiState.progress },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 12.dp),
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                            color = if (uiState.phase == TestPhase.UPLOAD) CyanSecondary else ElectricBlue,
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                            strokeCap = StrokeCap.Round
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = uiState.errorMessage != null) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = ErrorCoral.copy(alpha = 0.12f),
+                        border = BorderStroke(1.dp, ErrorCoral.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ErrorOutline,
                                 contentDescription = "Error",
-                                tint = MaterialTheme.colorScheme.error,
+                                tint = ErrorCoral,
                                 modifier = Modifier.size(20.dp)
                             )
                             Text(
                                 text = uiState.errorMessage.orEmpty(),
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.error
+                                color = ErrorCoral
                             )
                         }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                    if (uiState.isRunning) {
-                        OutlinedButton(
-                            onClick = onCancelTest,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            shape = RoundedCornerShape(16.dp)
-                        ) {
-                            Icon(Icons.Rounded.Stop, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("CANCEL TEST", fontWeight = FontWeight.Bold)
-                        }
-                    } else {
-                        Button(
-                            onClick = onStartTest,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(54.dp),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
-                        ) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("START TEST", fontWeight = FontWeight.Bold)
-                        }
+                if (uiState.isRunning) {
+                    OutlinedButton(
+                        onClick = onCancelTest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.5.dp, ErrorCoral)
+                    ) {
+                        Icon(Icons.Rounded.Stop, contentDescription = null, tint = ErrorCoral)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("CANCEL TEST", fontWeight = FontWeight.Bold, color = ErrorCoral)
+                    }
+                } else {
+                    Button(
+                        onClick = onStartTest,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(54.dp),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = ElectricBlue)
+                    ) {
+                        Icon(Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("START TEST", fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
-
-            // Three Separate Speed Result Cards
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                MetricResultCard(
-                    title = "DOWNLOAD",
-                    value = SpeedUnit.formatSpeed(uiState.downloadBytesPerSec, speedUnit),
-                    unitLabel = speedUnit.label,
-                    icon = Icons.Rounded.ArrowDownward,
-                    iconTint = ElectricBlue,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricResultCard(
-                    title = "UPLOAD",
-                    value = SpeedUnit.formatSpeed(uiState.uploadBytesPerSec, speedUnit),
-                    unitLabel = speedUnit.label,
-                    icon = Icons.Rounded.ArrowUpward,
-                    iconTint = CyanSecondary,
-                    modifier = Modifier.weight(1f)
-                )
-                MetricResultCard(
-                    title = "PING",
-                    value = if (uiState.pingMs > 0.0) String.format(Locale.US, "%.0f", uiState.pingMs) else "--",
-                    unitLabel = "ms",
-                    subtitle = "HTTP Latency",
-                    icon = Icons.Rounded.NetworkCheck,
-                    iconTint = SuccessGreen,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Diagnostics & Additional Info Card
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        text = "Test Details",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    DetailRow(
-                        icon = Icons.Rounded.GraphicEq,
-                        label = "Jitter (HTTP)",
-                        value = if (uiState.jitterMs > 0.0) {
-                            String.format(Locale.US, "%.1f ms", uiState.jitterMs)
-                        } else "--"
-                    )
-                    DetailRow(
-                        icon = Icons.Rounded.Timer,
-                        label = "Test Duration",
-                        value = if (uiState.testDurationMs > 0L) {
-                            String.format(Locale.US, "%.1f sec", uiState.testDurationMs / 1000.0)
-                        } else "--"
-                    )
-                    DetailRow(
-                        icon = Icons.Rounded.Dns,
-                        label = "Test Server",
-                        value = uiState.serverName
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
-                    DetailRow(
-                        icon = Icons.Rounded.Wifi,
-                        label = "Network Type",
-                        value = uiState.lastTestNetworkType ?: networkStatus.connectionType
-                    )
-                    DetailRow(
-                        icon = Icons.Rounded.Schedule,
-                        label = "Test Timestamp",
-                        value = uiState.lastTestTimestamp?.let { formatTimestamp(it) } ?: "Not run yet"
-                    )
-                    DetailRow(
-                        icon = Icons.Rounded.NetworkCheck,
-                        label = "Connection Status",
-                        value = networkStatus.statusLabel
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
         }
+
+        // Bento 2-Column Download / Upload Cards
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BentoSpeedCard(
+                title = "DOWNLOAD",
+                value = SpeedUnit.formatSpeed(uiState.downloadBytesPerSec, speedUnit),
+                unitLabel = speedUnit.label,
+                icon = Icons.Rounded.ArrowDownward,
+                accentColor = ElectricBlue,
+                modifier = Modifier.weight(1f)
+            )
+            BentoSpeedCard(
+                title = "UPLOAD",
+                value = SpeedUnit.formatSpeed(uiState.uploadBytesPerSec, speedUnit),
+                unitLabel = speedUnit.label,
+                icon = Icons.Rounded.ArrowUpward,
+                accentColor = CyanSecondary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        // Horizontal Latency, Jitter & Duration Strip
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 16.dp, horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CompactLatencyTile(
+                    label = "HTTP PING",
+                    value = if (uiState.pingMs > 0.0) String.format(Locale.US, "%.0f ms", uiState.pingMs) else "--",
+                    subLabel = "Avg Latency",
+                    accentColor = SuccessGreen,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactLatencyTile(
+                    label = "JITTER",
+                    value = if (uiState.jitterMs > 0.0) String.format(Locale.US, "%.1f ms", uiState.jitterMs) else "--",
+                    subLabel = "HTTP Variance",
+                    accentColor = CyanSecondary,
+                    modifier = Modifier.weight(1f)
+                )
+                CompactLatencyTile(
+                    label = "DURATION",
+                    value = if (uiState.testDurationMs > 0L) {
+                        String.format(Locale.US, "%.1fs", uiState.testDurationMs / 1000.0)
+                    } else "--",
+                    subLabel = "Total Time",
+                    accentColor = ElectricBlue,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+
+        // Telemetry Diagnostics Grid
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "SESSION DIAGNOSTICS",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                DiagnosticLine("Server", uiState.serverName)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                DiagnosticLine("Network Type", uiState.lastTestNetworkType ?: networkStatus.connectionType)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                DiagnosticLine("Connection Status", networkStatus.statusLabel)
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f))
+                DiagnosticLine(
+                    "Last Tested",
+                    uiState.lastTestTimestamp?.let { formatTimestamp(it) } ?: "Not run yet"
+                )
+            }
+        }
+
+        // Extra bottom clearance for floating bottom navigation bar
+        Spacer(modifier = Modifier.height(84.dp))
     }
 }
 
 @Composable
-private fun NetworkInfoCard(networkStatus: NetworkStatus) {
+private fun NetworkStatusRibbon(networkStatus: NetworkStatus) {
     val icon = when {
         !networkStatus.isConnected -> Icons.Rounded.WifiOff
         networkStatus.connectionType == "Wi-Fi" -> Icons.Rounded.Wifi
         else -> Icons.Rounded.SignalCellularAlt
     }
-    val statusColor = if (networkStatus.hasInternet) SuccessGreen else MaterialTheme.colorScheme.error
+    val dotColor = if (networkStatus.hasInternet) SuccessGreen else ErrorCoral
 
-    Card(
+    Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = "Connection Type",
-                    tint = BrightBlueAccent,
-                    modifier = Modifier.size(28.dp)
+                    contentDescription = "Network",
+                    tint = ElectricBlue,
+                    modifier = Modifier.size(22.dp)
                 )
                 Column {
                     Text(
@@ -358,30 +427,36 @@ private fun NetworkInfoCard(networkStatus: NetworkStatus) {
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
-                    val meterText = if (networkStatus.isConnected) {
-                        if (networkStatus.isMetered) "Metered connection" else "Unmetered connection"
-                    } else {
-                        "Check Wi-Fi or Mobile Data"
-                    }
                     Text(
-                        text = meterText,
+                        text = if (networkStatus.isConnected) {
+                            if (networkStatus.isMetered) "Metered Link" else "Unmetered Link"
+                        } else {
+                            "No active connection"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = networkStatus.statusLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = statusColor,
-                    fontWeight = FontWeight.Bold
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(dotColor.copy(alpha = 0.14f))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor)
                 )
                 Text(
-                    text = if (networkStatus.hasInternet) "Internet Ready" else "No Internet",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    text = if (networkStatus.hasInternet) "INTERNET OK" else networkStatus.statusLabel.uppercase(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = dotColor
                 )
             }
         }
@@ -389,37 +464,77 @@ private fun NetworkInfoCard(networkStatus: NetworkStatus) {
 }
 
 @Composable
-private fun DetailRow(
-    icon: ImageVector,
-    label: String,
-    value: String
-) {
+private fun PhaseStepperBar(currentPhase: TestPhase) {
+    val steps = listOf(
+        Triple("PING", TestPhase.PING, SuccessGreen),
+        Triple("DOWNLOAD", TestPhase.DOWNLOAD, ElectricBlue),
+        Triple("UPLOAD", TestPhase.UPLOAD, CyanSecondary)
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+        steps.forEach { (label, phase, color) ->
+            val isActive = currentPhase == phase
+            val isDone = when (currentPhase) {
+                TestPhase.COMPLETED -> true
+                TestPhase.UPLOAD -> phase == TestPhase.PING || phase == TestPhase.DOWNLOAD
+                TestPhase.DOWNLOAD -> phase == TestPhase.PING
+                else -> false
+            }
+            val bgColor = when {
+                isActive -> color.copy(alpha = 0.22f)
+                isDone -> color.copy(alpha = 0.10f)
+                else -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+            }
+            val textColor = when {
+                isActive || isDone -> color
+                else -> MaterialTheme.colorScheme.onSurfaceVariant
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(bgColor)
+                    .border(
+                        width = if (isActive) 1.dp else 0.dp,
+                        color = if (isActive) color else Color.Transparent,
+                        shape = RoundedCornerShape(10.dp)
+                    )
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = textColor
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun DiagnosticLine(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

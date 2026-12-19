@@ -39,10 +39,6 @@ class SpeedTestEngine(
         activeCall = null
     }
 
-    /**
-     * Measures real HTTP-based latency (round-trip time) across multiple requests.
-     * Note: This is HTTP latency, not ICMP ping.
-     */
     suspend fun measureHttpLatency(
         onSampleProgress: (progress: Float, latestPingMs: Double) -> Unit
     ): PingMeasurement = withContext(Dispatchers.IO) {
@@ -74,7 +70,6 @@ class SpeedTestEngine(
             }
 
             val elapsedMs = (System.nanoTime() - startNs) / 1_000_000.0
-            // Skip first warmup request if more than 2 samples are configured
             if (i > 0 || totalAttempts == 1) {
                 latencies.add(elapsedMs)
             }
@@ -99,9 +94,6 @@ class SpeedTestEngine(
         PingMeasurement(averagePingMs = avgPing, jitterMs = jitter)
     }
 
-    /**
-     * Measures real download throughput in bytes per second by streaming HTTP payloads.
-     */
     suspend fun measureDownloadSpeed(
         onLiveUpdate: (bytesPerSec: Double, progress: Float) -> Unit
     ): Double = withContext(Dispatchers.IO) {
@@ -159,7 +151,6 @@ class SpeedTestEngine(
                     }
                 }
             } catch (e: IOException) {
-                // If we intentionally cancelled because max duration was reached, break cleanly
                 val elapsedAfterMs = (System.nanoTime() - testStartNs) / 1_000_000L
                 if (elapsedAfterMs >= config.maxDownloadDurationMs && totalBytesRead > 0L) {
                     break
@@ -187,9 +178,6 @@ class SpeedTestEngine(
         finalBps
     }
 
-    /**
-     * Measures real upload throughput in bytes per second by streaming HTTP POST payloads.
-     */
     suspend fun measureUploadSpeed(
         onLiveUpdate: (bytesPerSec: Double, progress: Float) -> Unit
     ): Double = withContext(Dispatchers.IO) {

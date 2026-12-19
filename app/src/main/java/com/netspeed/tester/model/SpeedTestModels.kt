@@ -1,7 +1,7 @@
 package com.netspeed.tester.model
 
 enum class TestPhase(val statusText: String) {
-    IDLE("Ready to test"),
+    IDLE("Tap GO to measure speed"),
     PING("Measuring Ping..."),
     DOWNLOAD("Testing Download Speed..."),
     UPLOAD("Testing Upload Speed..."),
@@ -17,13 +17,14 @@ data class SpeedTestConfig(
     val pingSamples: Int = 6,
     val maxDownloadDurationMs: Long = 8_000L,
     val maxUploadDurationMs: Long = 8_000L,
-    val maxUploadBytes: Long = 10L * 1024L * 1024L // 10 MB cap per upload test
+    val maxUploadBytes: Long = 10L * 1024L * 1024L
 )
 
 data class SpeedTestUiState(
     val phase: TestPhase = TestPhase.IDLE,
     val progress: Float = 0f,
     val currentLiveBytesPerSec: Double = 0.0,
+    val liveSamplesBytesPerSec: List<Double> = emptyList(),
     val downloadBytesPerSec: Double = 0.0,
     val uploadBytesPerSec: Double = 0.0,
     val pingMs: Double = 0.0,

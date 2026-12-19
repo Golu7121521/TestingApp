@@ -10,8 +10,8 @@ data class NetworkStatus(
 ) {
     val statusLabel: String
         get() = when {
-            !isConnected -> "Disconnected"
+            !isConnected -> "Offline"
             hasInternet -> "Online"
-            else -> "Connected (No Internet)"
+            else -> "No Internet"
         }
 }

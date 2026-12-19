@@ -2,22 +2,25 @@ package com.netspeed.tester.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ElectricBlue = Color(0xFF2979FF)
-val CyanSecondary = Color(0xFF00E5FF)
-val BrightBlueAccent = Color(0xFF448AFF)
-val SuccessGreen = Color(0xFF00E676)
-val ErrorRed = Color(0xFFFF5252)
+// Core Brand Palette — Telemetry Cobalt & Neon Cyan
+val ElectricBlue = Color(0xFF2563EB)
+val BrightBlueAccent = Color(0xFF3B82F6)
+val CyanSecondary = Color(0xFF22D3EE)
+val SuccessGreen = Color(0xFF10B981)
+val ErrorCoral = Color(0xFFF43F5E)
 
-// Dark Theme Palette
-val DarkNavyBackground = Color(0xFF0A0E1A)
-val DarkNavySurface = Color(0xFF131A2C)
-val DarkNavySurfaceVariant = Color(0xFF1C253D)
-val DarkTextPrimary = Color(0xFFF3F6FC)
-val DarkTextSecondary = Color(0xFF9AA8C7)
+// Dark Mode — Obsidian Navy Glass
+val ObsidianBg = Color(0xFF060B18)
+val ObsidianSurface = Color(0xFF0F172A)
+val ObsidianSurfaceElevated = Color(0xFF17233D)
+val ObsidianBorder = Color(0xFF1E2E4D)
+val ObsidianTextPrimary = Color(0xFFF8FAFC)
+val ObsidianTextSecondary = Color(0xFF94A3B8)
 
-// Light Theme Palette
-val LightBackground = Color(0xFFF4F7FC)
-val LightSurface = Color(0xFFFFFFFF)
-val LightSurfaceVariant = Color(0xFFE8EEF9)
-val LightTextPrimary = Color(0xFF0D1526)
-val LightTextSecondary = Color(0xFF52607D)
+// Light Mode — Crisp Alabaster Telemetry
+val AlabasterBg = Color(0xFFF1F5F9)
+val AlabasterSurface = Color(0xFFFFFFFF)
+val AlabasterSurfaceElevated = Color(0xFFE2E8F0)
+val AlabasterBorder = Color(0xFFCBD5E1)
+val AlabasterTextPrimary = Color(0xFF0F172A)
+val AlabasterTextSecondary = Color(0xFF475569)

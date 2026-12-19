@@ -17,13 +17,6 @@ enum class SpeedUnit(val label: String) {
             return entries.firstOrNull { it.name == name } ?: DEFAULT
         }
 
-        /**
-         * Converts internal base measurement (bytes per second) to the selected display unit.
-         * Exact ratios:
-         * 1 MB/s = 8 Mbps
-         * 1 MB/s = 1024 KB/s
-         * 1 MB/s = 8192 Kbps
-         */
         fun convertFromBytesPerSec(bytesPerSecond: Double, unit: SpeedUnit): Double {
             if (bytesPerSecond <= 0.0 || bytesPerSecond.isNaN() || bytesPerSecond.isInfinite()) {
                 return 0.0

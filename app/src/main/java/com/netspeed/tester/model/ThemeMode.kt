@@ -1,9 +1,9 @@
 package com.netspeed.tester.model
 
 enum class ThemeMode(val label: String) {
-    SYSTEM("System Default"),
-    LIGHT("Light Mode"),
-    DARK("Dark Mode");
+    SYSTEM("System"),
+    LIGHT("Light"),
+    DARK("Dark");
 
     companion object {
         fun fromName(name: String?): ThemeMode {

@@ -78,7 +78,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     phase = TestPhase.ERROR,
                     progress = 0f,
                     currentLiveBytesPerSec = 0.0,
-                    errorMessage = "No internet connection available. Please check your network and try again."
+                    liveSamplesBytesPerSec = emptyList(),
+                    errorMessage = "No internet connection available. Check Wi-Fi or Mobile Data and retry."
                 )
             }
             return
@@ -94,6 +95,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     progress = 0.02f,
                     serverName = speedTestEngine.config.serverName,
                     lastTestNetworkType = capturedNetworkType,
+                    liveSamplesBytesPerSec = emptyList(),
                     errorMessage = null
                 )
             }
@@ -115,17 +117,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pingMs = pingResult.averagePingMs,
                         jitterMs = pingResult.jitterMs,
                         phase = TestPhase.DOWNLOAD,
-                        progress = 0.15f
+                        progress = 0.15f,
+                        liveSamplesBytesPerSec = emptyList()
                     )
                 }
 
                 // 2. Download Speed (15% -> 60%)
                 val downloadBps = speedTestEngine.measureDownloadSpeed { liveBps, dlProgress ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             phase = TestPhase.DOWNLOAD,
                             currentLiveBytesPerSec = liveBps,
                             downloadBytesPerSec = liveBps,
+                            liveSamplesBytesPerSec = (state.liveSamplesBytesPerSec + liveBps).takeLast(32),
                             progress = 0.15f + (dlProgress * 0.45f)
                         )
                     }
@@ -136,17 +140,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         downloadBytesPerSec = downloadBps,
                         currentLiveBytesPerSec = 0.0,
                         phase = TestPhase.UPLOAD,
-                        progress = 0.60f
+                        progress = 0.60f,
+                        liveSamplesBytesPerSec = emptyList()
                     )
                 }
 
                 // 3. Upload Speed (60% -> 100%)
                 val uploadBps = speedTestEngine.measureUploadSpeed { liveBps, ulProgress ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             phase = TestPhase.UPLOAD,
                             currentLiveBytesPerSec = liveBps,
                             uploadBytesPerSec = liveBps,
+                            liveSamplesBytesPerSec = (state.liveSamplesBytesPerSec + liveBps).takeLast(32),
                             progress = 0.60f + (ulProgress * 0.40f)
                         )
                     }
@@ -190,6 +196,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         phase = TestPhase.IDLE,
                         progress = 0f,
                         currentLiveBytesPerSec = 0.0,
+                        liveSamplesBytesPerSec = emptyList(),
                         errorMessage = null
                     )
                 }
@@ -224,6 +231,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 phase = TestPhase.IDLE,
                 progress = 0f,
                 currentLiveBytesPerSec = 0.0,
+                liveSamplesBytesPerSec = emptyList(),
                 errorMessage = null
             )
         }

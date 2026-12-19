@@ -40,8 +40,6 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Signed with debug keystore fallback so the APK installs directly on Android
-            // without requiring a PC to generate a custom keystore.
             signingConfig = signingConfigs.getByName("debug")
         }
         debug {
