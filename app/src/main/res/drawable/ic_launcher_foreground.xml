@@ -1,33 +1,13 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Outer speed gauge arc -->
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
     <path
-        android:pathData="M28,70 A30,30 0 1,1 80,70"
-        android:strokeWidth="6"
-        android:strokeColor="#00E5FF"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-    <!-- Inner subtle arc -->
+        android:pathData="M29.75,68 A28,28 0 1 1 78.25,68"
+        android:strokeColor="#22D3EE" android:strokeWidth="7" android:strokeLineCap="round" />
     <path
-        android:pathData="M35,66 A22,22 0 1,1 73,66"
-        android:strokeWidth="2.5"
-        android:strokeColor="#8B5CF6"
-        android:strokeLineCap="round"
-        android:fillColor="#00000000" />
-    <!-- Speedometer needle -->
+        android:pathData="M54,54 L66,38"
+        android:strokeColor="#FFFFFF" android:strokeWidth="5" android:strokeLineCap="round" />
     <path
-        android:pathData="M54,56 L71,39"
-        android:strokeWidth="5"
-        android:strokeColor="#FFFFFF"
-        android:strokeLineCap="round" />
-    <!-- Center hub -->
-    <path
-        android:pathData="M54,50 A6,6 0 1,0 54,62 A6,6 0 1,0 54,50 Z"
-        android:fillColor="#2979FF" />
-    <path
-        android:pathData="M54,53 A3,3 0 1,0 54,59 A3,3 0 1,0 54,53 Z"
-        android:fillColor="#FFFFFF" />
+        android:fillColor="#3D7BFF"
+        android:pathData="M54,54m-6,0a6,6 0 1,1 12,0a6,6 0 1,1 -12,0" />
 </vector>
