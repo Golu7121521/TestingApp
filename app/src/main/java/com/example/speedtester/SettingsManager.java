@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 /** Reads and writes server/test settings using SharedPreferences. */
 public class SettingsManager {
 
-    private static final String PREFS_NAME = "speed_tester_prefs";
+    private static final String PREFS_NAME = "speed_tester_prefs_v2";
     private static final String KEY_PING_HOST = "ping_host";
     private static final String KEY_PING_PORT = "ping_port";
     private static final String KEY_DOWNLOAD_URL = "download_url";

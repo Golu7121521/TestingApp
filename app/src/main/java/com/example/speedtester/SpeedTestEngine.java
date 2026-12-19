@@ -280,6 +280,9 @@ public class SpeedTestEngine {
                 conn.setConnectTimeout(AppConfig.HTTP_CONNECT_TIMEOUT_MS);
                 conn.setReadTimeout(AppConfig.HTTP_READ_TIMEOUT_MS);
                 conn.setUseCaches(false);
+                conn.setRequestProperty("User-Agent", AppConfig.USER_AGENT);
+                conn.setRequestProperty("Accept", "*/*");
+                conn.setRequestProperty("Cache-Control", "no-cache");
                 if (!trackConnection(conn)) return;
 
                 if (download) {
@@ -302,7 +305,7 @@ public class SpeedTestEngine {
     private void doDownload(HttpURLConnection conn, byte[] buffer, long deadline) throws IOException {
         conn.setRequestMethod("GET");
         int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) throw new IOException("HTTP error " + code);
+        if (code < 200 || code >= 300) throw new IOException(httpMessage(code));
 
         try (InputStream in = conn.getInputStream()) {
             int n;
@@ -326,7 +329,13 @@ public class SpeedTestEngine {
             out.flush();
         }
         int code = conn.getResponseCode();
-        if (code < 200 || code >= 300) throw new IOException("HTTP error " + code);
+        if (code < 200 || code >= 300) throw new IOException(httpMessage(code));
+    }
+
+    private static String httpMessage(int code) {
+        if (code == 403) return "HTTP 403 (access denied by server)";
+        if (code == 404) return "HTTP 404 (URL not found)";
+        return "HTTP error " + code;
     }
 
     // ---------------------------------------------------------------------

@@ -13,10 +13,14 @@ public final class AppConfig {
     public static final String PLACEHOLDER_UPLOAD_URL = "https://speedtest.example.com/upload";
 
     // ===== DEFAULTS. Empty means "Server not configured" =====
-    public static final String DEFAULT_PING_HOST = "";
-    public static final int DEFAULT_PING_PORT = 80;
-    public static final String DEFAULT_DOWNLOAD_URL = "";
-    public static final String DEFAULT_UPLOAD_URL = "";
+    // Working defaults: Cloudflare public speed test endpoints. No setup needed.
+    public static final String DEFAULT_PING_HOST = "speed.cloudflare.com";
+    public static final int DEFAULT_PING_PORT = 443;
+    public static final String DEFAULT_DOWNLOAD_URL = "https://speed.cloudflare.com/__down?bytes=100000000";
+    public static final String DEFAULT_UPLOAD_URL = "https://speed.cloudflare.com/__up";
+
+    // Browser-like User-Agent. Java's default UA is often blocked (HTTP 403).
+    public static final String USER_AGENT = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36";
     public static final int DEFAULT_DURATION_SEC = 10;
     public static final int DEFAULT_PARALLEL = 1;
 
