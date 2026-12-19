@@ -1,13 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg_primary">#0B1220</color>
-    <color name="surface">#111A2E</color>
-    <color name="surface_light">#1E2A44</color>
-    <color name="accent">#00E5FF</color>
-    <color name="success">#22C55E</color>
-    <color name="warning">#F59E0B</color>
-    <color name="danger">#EF4444</color>
-    <color name="text_primary">#E5E7EB</color>
-    <color name="text_muted">#94A3B8</color>
-    <color name="accent_text">#0B1220</color>
+    <color name="ic_background">#0E1621</color>
 </resources>
