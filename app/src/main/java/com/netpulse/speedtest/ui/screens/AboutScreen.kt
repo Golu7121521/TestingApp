@@ -59,15 +59,9 @@ fun AboutScreen(modifier: Modifier = Modifier) {
                     color = colors.accentCyan
                 )
                 NetPulseText(
-                    text = "• Ping & Jitter: Measures round-trip HTTP latency across multiple uncached probes after TCP/TLS warm-up. Jitter is computed as the mean absolute variation between consecutive samples.
-
-" +
-                        "• Download Speed: Streams a capped payload (up to 15 MB or 8 seconds) over HTTPS from Cloudflare's public speed test edge endpoint and computes real throughput in Mbps.
-
-" +
-                        "• Upload Speed: Sends bounded binary POST bursts (up to 6 MB or 7 seconds) to Cloudflare's upload endpoint and measures acknowledged transfer throughput.
-
-" +
+                    text = "• Ping & Jitter: Measures round-trip HTTP latency across multiple uncached probes after TCP/TLS warm-up. Jitter is computed as the mean absolute variation between consecutive samples.\n\n" +
+                        "• Download Speed: Streams a capped payload (up to 15 MB or 8 seconds) over HTTPS from Cloudflare's public speed test edge endpoint and computes real throughput in Mbps.\n\n" +
+                        "• Upload Speed: Sends bounded binary POST bursts (up to 6 MB or 7 seconds) to Cloudflare's upload endpoint and measures acknowledged transfer throughput.\n\n" +
                         "No values are simulated or fabricated. If a network error occurs, the test stops and reports the exact reason.",
                     style = NetPulseTheme.typography.body,
                     color = colors.textSecondary

@@ -19,8 +19,6 @@ import com.netpulse.speedtest.ui.theme.NetPulseTheme
 
 @Composable
 fun PrivacyPolicyScreen(modifier: Modifier = Modifier) {
-    val colors = NetPulseTheme.colors
-
     Column(
         verticalArrangement = Arrangement.spacedBy(14.dp),
         modifier = modifier
@@ -46,11 +44,8 @@ fun PrivacyPolicyScreen(modifier: Modifier = Modifier) {
 
         PrivacySectionCard(
             title = "PERMISSIONS USED",
-            body = "• INTERNET: Required to perform real download, upload, and ping speed tests.
-" +
-                "• ACCESS_NETWORK_STATE: Required to check whether your device is online and display the active connection type (Wi-Fi, Cellular, Ethernet, or VPN).
-
-" +
+            body = "• INTERNET: Required to perform real download, upload, and ping speed tests.\n" +
+                "• ACCESS_NETWORK_STATE: Required to check whether your device is online and display the active connection type (Wi-Fi, Cellular, Ethernet, or VPN).\n\n" +
                 "NetPulse does not request location, contacts, storage, camera, or phone permissions."
         )
 
