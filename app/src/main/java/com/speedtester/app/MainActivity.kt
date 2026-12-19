@@ -1,304 +1,242 @@
 package com.speedtester.app
 
-import android.app.Activity
-import android.graphics.Color
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.Gravity
-import android.view.ViewGroup
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import com.speedtester.app.databinding.ActivityMainBinding
+import kotlinx.coroutines.*
+import java.io.BufferedOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Random
-import java.util.concurrent.atomic.AtomicLong
+import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : AppCompatActivity() {
 
-    private val ui = Handler(Looper.getMainLooper())
-    private lateinit var gauge: GaugeView
-    private lateinit var status: TextView
-    private lateinit var startButton: Button
-    private lateinit var pingValue: TextView
-    private lateinit var jitterValue: TextView
-    private lateinit var downValue: TextView
-    private lateinit var upValue: TextView
-
-    @Volatile private var running = false
-
-    private val downUrl = "https://speed.cloudflare.com/__down?bytes=50000000"
-    private val pingUrl = "https://speed.cloudflare.com/__down?bytes=0"
-    private val upUrl = "https://speed.cloudflare.com/__up"
+    private lateinit var binding: ActivityMainBinding
+    private var testJob: Job? = null
+    private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        buildUi()
+        binding = ActivityMainBinding.inflate(layoutInflater)
+        setContentView(binding.root)
+
+        updateNetworkStatus()
+
+        binding.btnStartTest.setOnClickListener {
+            if (testJob?.isActive == true) {
+                stopSpeedTest()
+            } else {
+                startSpeedTest()
+            }
+        }
+    }
+
+    private fun updateNetworkStatus(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = cm.activeNetwork
+        val capabilities = cm.getNetworkCapabilities(network)
+
+        return when {
+            capabilities == null -> {
+                binding.tvNetworkType.text = "Offline"
+                false
+            }
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> {
+                binding.tvNetworkType.text = "Connected via Wi-Fi"
+                true
+            }
+            capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> {
+                binding.tvNetworkType.text = "Connected via Mobile Data"
+                true
+            }
+            else -> {
+                binding.tvNetworkType.text = "Connected"
+                true
+            }
+        }
+    }
+
+    private fun startSpeedTest() {
+        if (!updateNetworkStatus()) {
+            binding.tvStatus.text = getString(R.string.status_no_internet)
+            return
+        }
+
+        binding.btnStartTest.text = getString(R.string.btn_stop)
+        binding.tvPingValue.text = getString(R.string.default_value)
+        binding.tvDownloadValue.text = getString(R.string.default_value)
+        binding.tvUploadValue.text = getString(R.string.default_value)
+        binding.tvLiveSpeed.text = getString(R.string.default_speed)
+        binding.progressBar.progress = 0
+
+        testJob = scope.launch {
+            try {
+                // 1. Ping Test
+                binding.tvStatus.text = getString(R.string.status_ping)
+                val pingMs = withContext(Dispatchers.IO) { measurePing() }
+                binding.tvPingValue.text = String.format(Locale.US, "%.0f", pingMs)
+                binding.progressBar.progress = 20
+
+                // 2. Download Test
+                binding.tvStatus.text = getString(R.string.status_download)
+                val downloadMbps = withContext(Dispatchers.IO) {
+                    measureDownload { liveMbps, progress ->
+                        launch(Dispatchers.Main) {
+                            binding.tvLiveSpeed.text = String.format(Locale.US, "%.1f", liveMbps)
+                            binding.progressBar.progress = 20 + (progress * 0.45).toInt()
+                        }
+                    }
+                }
+                binding.tvDownloadValue.text = String.format(Locale.US, "%.1f", downloadMbps)
+                binding.progressBar.progress = 65
+
+                // 3. Upload Test
+                binding.tvStatus.text = getString(R.string.status_upload)
+                val uploadMbps = withContext(Dispatchers.IO) {
+                    measureUpload { liveMbps, progress ->
+                        launch(Dispatchers.Main) {
+                            binding.tvLiveSpeed.text = String.format(Locale.US, "%.1f", liveMbps)
+                            binding.progressBar.progress = 65 + (progress * 0.35).toInt()
+                        }
+                    }
+                }
+                binding.tvUploadValue.text = String.format(Locale.US, "%.1f", uploadMbps)
+                binding.tvLiveSpeed.text = String.format(Locale.US, "%.1f", downloadMbps)
+                binding.progressBar.progress = 100
+                binding.tvStatus.text = getString(R.string.status_done)
+            } catch (e: CancellationException) {
+                binding.tvStatus.text = getString(R.string.status_stopped)
+            } catch (e: Exception) {
+                binding.tvStatus.text = getString(R.string.status_error)
+            } finally {
+                binding.btnStartTest.text = getString(R.string.btn_start)
+            }
+        }
+    }
+
+    private fun stopSpeedTest() {
+        testJob?.cancel()
+        binding.btnStartTest.text = getString(R.string.btn_start)
+        binding.tvStatus.text = getString(R.string.status_stopped)
+    }
+
+    private fun measurePing(): Double {
+        val attempts = 4
+        var totalTime = 0L
+        var validAttempts = 0
+
+        for (i in 0 until attempts) {
+            val start = System.nanoTime()
+            val conn = URL("https://speed.cloudflare.com/__down?bytes=0").openConnection() as HttpURLConnection
+            conn.requestMethod = "GET"
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.useCaches = false
+            try {
+                conn.connect()
+                conn.responseCode
+                val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+                if (i > 0) { // Skip first cold connection
+                    totalTime += elapsedMs
+                    validAttempts++
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return if (validAttempts > 0) totalTime.toDouble() / validAttempts else 0.0
+    }
+
+    private suspend fun measureDownload(onProgress: (Double, Int) -> Unit): Double {
+        val totalBytesTarget = 15_000_000L // 15 MB
+        val conn = URL("https://speed.cloudflare.com/__down?bytes=$totalBytesTarget").openConnection() as HttpURLConnection
+        conn.requestMethod = "GET"
+        conn.connectTimeout = 10000
+        conn.readTimeout = 15000
+        conn.useCaches = false
+
+        var totalBytesRead = 0L
+        val startTime = System.nanoTime()
+        var lastUpdate = startTime
+
+        try {
+            val input = conn.inputStream
+            val buffer = ByteArray(16384)
+            var bytesRead: Int
+
+            while (input.read(buffer).also { bytesRead = it } != -1) {
+                currentCoroutineContext().ensureActive()
+                totalBytesRead += bytesRead
+                val now = System.nanoTime()
+                if (now - lastUpdate >= 200_000_000L) { // Update UI every 200ms
+                    val seconds = (now - startTime) / 1_000_000_000.0
+                    if (seconds > 0) {
+                        val mbps = (totalBytesRead * 8.0) / (seconds * 1_000_000.0)
+                        val pct = ((totalBytesRead * 100) / totalBytesTarget).toInt().coerceIn(0, 100)
+                        onProgress(mbps, pct)
+                    }
+                    lastUpdate = now
+                }
+            }
+            input.close()
+        } finally {
+            conn.disconnect()
+        }
+
+        val totalSeconds = (System.nanoTime() - startTime) / 1_000_000_000.0
+        return if (totalSeconds > 0) (totalBytesRead * 8.0) / (totalSeconds * 1_000_000.0) else 0.0
+    }
+
+    private suspend fun measureUpload(onProgress: (Double, Int) -> Unit): Double {
+        val totalBytesToSend = 5_000_000 // 5 MB
+        val chunk = ByteArray(16384) { 0x41 }
+        val conn = URL("https://speed.cloudflare.com/__up").openConnection() as HttpURLConnection
+        conn.requestMethod = "POST"
+        conn.doOutput = true
+        conn.connectTimeout = 10000
+        conn.readTimeout = 15000
+        conn.setFixedLengthStreamingMode(totalBytesToSend)
+        conn.setRequestProperty("Content-Type", "application/octet-stream")
+
+        var totalBytesSent = 0
+        val startTime = System.nanoTime()
+        var lastUpdate = startTime
+
+        try {
+            val output = BufferedOutputStream(conn.outputStream)
+            while (totalBytesSent < totalBytesToSend) {
+                currentCoroutineContext().ensureActive()
+                val toWrite = minOf(chunk.size, totalBytesToSend - totalBytesSent)
+                output.write(chunk, 0, toWrite)
+                totalBytesSent += toWrite
+
+                val now = System.nanoTime()
+                if (now - lastUpdate >= 200_000_000L) {
+                    val seconds = (now - startTime) / 1_000_000_000.0
+                    if (seconds > 0) {
+                        val mbps = (totalBytesSent * 8.0) / (seconds * 1_000_000.0)
+                        val pct = ((totalBytesSent * 100L) / totalBytesToSend).toInt().coerceIn(0, 100)
+                        onProgress(mbps, pct)
+                    }
+                    lastUpdate = now
+                }
+            }
+            output.flush()
+            output.close()
+            conn.responseCode
+        } finally {
+            conn.disconnect()
+        }
+
+        val totalSeconds = (System.nanoTime() - startTime) / 1_000_000_000.0
+        return if (totalSeconds > 0) (totalBytesSent * 8.0) / (totalSeconds * 1_000_000.0) else 0.0
     }
 
     override fun onDestroy() {
-        running = false
         super.onDestroy()
-    }
-
-    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
-
-    private fun buildUi() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#0E1621"))
-            setPadding(dp(20), dp(40), dp(20), dp(24))
-        }
-
-        root.addView(TextView(this).apply {
-            text = "Speed Tester"
-            setTextColor(Color.WHITE)
-            textSize = 26f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        })
-        root.addView(TextView(this).apply {
-            text = "Check your internet connection speed"
-            setTextColor(Color.parseColor("#8CA0B8"))
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(8))
-        })
-
-        gauge = GaugeView(this)
-        root.addView(gauge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-
-        status = TextView(this).apply {
-            text = "Tap START to begin"
-            setTextColor(Color.parseColor("#8CA0B8"))
-            textSize = 15f
-            gravity = Gravity.CENTER
-            setPadding(0, 0, 0, dp(16))
-        }
-        root.addView(status)
-
-        val row1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        pingValue = statCard(row1, "PING (ms)")
-        jitterValue = statCard(row1, "JITTER (ms)")
-        root.addView(row1)
-
-        val row2 = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(0, dp(10), 0, dp(20))
-        }
-        downValue = statCard(row2, "DOWNLOAD (Mbps)")
-        upValue = statCard(row2, "UPLOAD (Mbps)")
-        root.addView(row2)
-
-        startButton = Button(this).apply {
-            text = "START"
-            setTextColor(Color.parseColor("#0E1621"))
-            textSize = 18f
-            typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#00E5A8"))
-                cornerRadius = dp(28).toFloat()
-            }
-            setOnClickListener { startTest() }
-        }
-        root.addView(startButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)))
-
-        setContentView(root)
-    }
-
-    private fun statCard(parent: LinearLayout, title: String): TextView {
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), dp(12), dp(8), dp(12))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#17232F"))
-                cornerRadius = dp(14).toFloat()
-            }
-        }
-        card.addView(TextView(this).apply {
-            text = title
-            setTextColor(Color.parseColor("#8CA0B8"))
-            textSize = 11f
-            gravity = Gravity.CENTER
-        })
-        val value = TextView(this).apply {
-            text = "--"
-            setTextColor(Color.WHITE)
-            textSize = 22f
-            typeface = Typeface.DEFAULT_BOLD
-            gravity = Gravity.CENTER
-        }
-        card.addView(value)
-        val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        lp.setMargins(dp(5), 0, dp(5), 0)
-        parent.addView(card, lp)
-        return value
-    }
-
-    private fun post(block: () -> Unit) = ui.post(block)
-
-    private fun startTest() {
-        if (running) return
-        running = true
-        startButton.isEnabled = false
-        startButton.alpha = 0.5f
-        startButton.text = "TESTING..."
-        listOf(pingValue, jitterValue, downValue, upValue).forEach { it.text = "--" }
-        gauge.value = 0f
-
-        Thread {
-            try {
-                // Ping
-                post { gauge.caption = "Ping"; status.text = "Measuring ping..." }
-                val times = ArrayList<Long>()
-                repeat(6) {
-                    if (!running) return@repeat
-                    val t0 = System.nanoTime()
-                    val c = URL(pingUrl).openConnection() as HttpURLConnection
-                    c.connectTimeout = 6000
-                    c.readTimeout = 6000
-                    try {
-                        c.inputStream.use { it.readBytes() }
-                    } finally {
-                        c.disconnect()
-                    }
-                    if (it > 0) times.add((System.nanoTime() - t0) / 1_000_000)
-                }
-                if (times.isEmpty()) throw IllegalStateException("No response from server")
-                val ping = times.min()
-                val jitter = if (times.size > 1)
-                    times.zipWithNext { a, b -> Math.abs(a - b) }.average().toLong() else 0L
-                post { pingValue.text = ping.toString(); jitterValue.text = jitter.toString() }
-
-                // Download
-                post { gauge.caption = "Download"; status.text = "Testing download speed..." }
-                val down = runTransfer(10_000, 4, ::downloadWorker)
-                post { downValue.text = fmt(down) }
-
-                // Upload
-                post { gauge.caption = "Upload"; status.text = "Testing upload speed..." }
-                val up = runTransfer(8_000, 3, ::uploadWorker)
-                post { upValue.text = fmt(up); gauge.value = up.toFloat() }
-
-                post {
-                    gauge.caption = "Done"
-                    status.text = "Test complete"
-                }
-            } catch (e: Exception) {
-                post {
-                    gauge.value = 0f
-                    gauge.caption = "Error"
-                    status.text = "Test failed. Check your internet connection."
-                }
-            } finally {
-                running = false
-                post {
-                    startButton.isEnabled = true
-                    startButton.alpha = 1f
-                    startButton.text = "START AGAIN"
-                }
-            }
-        }.start()
-    }
-
-    private fun fmt(v: Double) = if (v >= 100) String.format("%.0f", v) else String.format("%.1f", v)
-
-    private fun runTransfer(
-        durationMs: Long,
-        threads: Int,
-        worker: (AtomicLong, Long) -> Unit
-    ): Double {
-        val counter = AtomicLong(0)
-        val start = System.nanoTime()
-        val deadline = start + durationMs * 1_000_000
-        val warmupNs = 1_500L * 1_000_000
-        val pool = (1..threads).map {
-            Thread {
-                try { worker(counter, deadline) } catch (_: Exception) { }
-            }.also { t -> t.start() }
-        }
-
-        var lastBytes = 0L
-        var lastTime = start
-        var smooth = 0.0
-        var warmBytes = -1L
-        var warmTime = 0L
-        while (System.nanoTime() < deadline && running) {
-            Thread.sleep(250)
-            val now = System.nanoTime()
-            val bytes = counter.get()
-            val inst = (bytes - lastBytes) * 8.0 / ((now - lastTime) / 1e9) / 1e6
-            smooth = if (smooth == 0.0) inst else smooth * 0.6 + inst * 0.4
-            lastBytes = bytes
-            lastTime = now
-            if (warmBytes < 0 && now - start >= warmupNs) {
-                warmBytes = bytes
-                warmTime = now
-            }
-            val shown = smooth.toFloat()
-            post { gauge.value = shown }
-        }
-        val end = System.nanoTime()
-        val endBytes = counter.get()
-        pool.forEach { it.join(3000) }
-
-        if (endBytes == 0L) throw IllegalStateException("No data transferred")
-        return if (warmBytes >= 0 && end > warmTime) {
-            (endBytes - warmBytes) * 8.0 / ((end - warmTime) / 1e9) / 1e6
-        } else {
-            endBytes * 8.0 / ((end - start) / 1e9) / 1e6
-        }
-    }
-
-    private fun downloadWorker(counter: AtomicLong, deadline: Long) {
-        val buf = ByteArray(64 * 1024)
-        while (System.nanoTime() < deadline && running) {
-            val c = URL(downUrl).openConnection() as HttpURLConnection
-            c.connectTimeout = 8000
-            c.readTimeout = 8000
-            try {
-                c.inputStream.use { s ->
-                    while (running) {
-                        val n = s.read(buf)
-                        if (n < 0) break
-                        counter.addAndGet(n.toLong())
-                        if (System.nanoTime() >= deadline) break
-                    }
-                }
-            } finally {
-                c.disconnect()
-            }
-        }
-    }
-
-    private fun uploadWorker(counter: AtomicLong, deadline: Long) {
-        val chunk = ByteArray(64 * 1024).also { Random().nextBytes(it) }
-        val total = 8 * 1024 * 1024
-        while (System.nanoTime() < deadline && running) {
-            val c = URL(upUrl).openConnection() as HttpURLConnection
-            c.connectTimeout = 8000
-            c.readTimeout = 8000
-            c.requestMethod = "POST"
-            c.doOutput = true
-            c.setFixedLengthStreamingMode(total)
-            try {
-                c.outputStream.use { out ->
-                    var sent = 0
-                    while (sent < total && running) {
-                        out.write(chunk)
-                        sent += chunk.size
-                        counter.addAndGet(chunk.size.toLong())
-                        if (System.nanoTime() >= deadline) return
-                    }
-                }
-                c.responseCode
-            } finally {
-                c.disconnect()
-            }
-        }
+        scope.cancel()
     }
 }
