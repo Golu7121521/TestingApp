@@ -12,6 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-
-rootProject.name = "NetPulseSpeedTester"
+rootProject.name = "NetSpeed"
 include(":app")

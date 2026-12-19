@@ -1,16 +1,8 @@
-# NetPulse SpeedTest (Android - ARM64)
+# NetSpeed
+Android speed test app (Kotlin, Compose, Room, DataStore). Every push to `main` builds a signed
+arm64-v8a release APK with GitHub Actions and publishes it to GitHub Releases (tag `v1.0.<run number>`).
+No Actions artifacts are used.
 
-Modern dark-themed Android Internet Speed Tester built with Kotlin & Jetpack Compose.
-
-## Features
-- Real-time animated Canvas Speedometer Gauge (non-linear 0 to 1000 Mbps scale)
-- Live Download & Upload telemetry graphs
-- Ping & Jitter measurement
-- Connection Quality insights (Streaming, Gaming, Video Calls)
-- Local Test History with average & peak stats
-- 100% English UI
-
-## Automatic GitHub Actions Build (No Artifacts Used)
-- Triggers **automatically on every push** to `main` or `master`.
-- Builds **only `arm64-v8a`** APK.
-- Publishes the installable APK directly to **GitHub Releases** (skips GitHub Artifacts completely).
+Optional: to keep one signing key across releases (so updates install over each other), add repository
+secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` (key password must equal store password).
+Without them, a fresh key is generated each build.

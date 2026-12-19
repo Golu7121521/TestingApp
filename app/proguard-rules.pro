@@ -1,2 +1,1 @@
-# Keep standard rules for NetPulse SpeedTester
--keepattributes *Annotation*
+# default rules; minification disabled
