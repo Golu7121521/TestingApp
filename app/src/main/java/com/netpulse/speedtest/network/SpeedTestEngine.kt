@@ -3,7 +3,6 @@ package com.netpulse.speedtest.network
 import com.netpulse.speedtest.data.SpeedTestPhase
 import com.netpulse.speedtest.data.SpeedTestResult
 import com.netpulse.speedtest.data.TestStatus
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -52,11 +51,12 @@ class SpeedTestEngine(
         .connectTimeout(config.connectTimeoutSeconds, TimeUnit.SECONDS)
         .readTimeout(config.readTimeoutSeconds, TimeUnit.SECONDS)
         .writeTimeout(config.writeTimeoutSeconds, TimeUnit.SECONDS)
+        .followRedirects(true)
         .retryOnConnectionFailure(false)
         .build()
 
     fun runTest(networkType: String): Flow<SpeedTestEvent> = flow {
-        // Phase 1: Ping & Jitter
+        // Phase 1: Select working endpoint & measure Ping + Jitter
         emit(
             SpeedTestEvent.Progress(
                 phase = SpeedTestPhase.PING,
@@ -66,7 +66,9 @@ class SpeedTestEngine(
             )
         )
 
-        val pingResult = measurePingAndJitter { fraction, latestPing ->
+        val activeEndpoint = selectReachableEndpoint()
+
+        val pingResult = measurePingAndJitter(activeEndpoint) { fraction, latestPing ->
             emit(
                 SpeedTestEvent.Progress(
                     phase = SpeedTestPhase.PING,
@@ -81,7 +83,7 @@ class SpeedTestEngine(
         val measuredPing = pingResult.averagePingMs
         val measuredJitter = pingResult.jitterMs
 
-        // Phase 2: Download Speed
+        // Phase 2: Download Speed (with automatic fallback if primary returns 403/429/5xx)
         emit(
             SpeedTestEvent.Progress(
                 phase = SpeedTestPhase.DOWNLOAD,
@@ -93,7 +95,7 @@ class SpeedTestEngine(
             )
         )
 
-        val downloadResult = measureDownload { liveMbps, fraction ->
+        val downloadResult = measureDownloadWithFallback(activeEndpoint) { liveMbps, fraction ->
             emit(
                 SpeedTestEvent.Progress(
                     phase = SpeedTestPhase.DOWNLOAD,
@@ -107,7 +109,7 @@ class SpeedTestEngine(
             )
         }
 
-        // Phase 3: Upload Speed
+        // Phase 3: Upload Speed (with automatic fallback if primary returns 403/429/5xx)
         emit(
             SpeedTestEvent.Progress(
                 phase = SpeedTestPhase.UPLOAD,
@@ -120,7 +122,7 @@ class SpeedTestEngine(
             )
         )
 
-        val uploadResult = measureUpload { liveMbps, fraction ->
+        val uploadResult = measureUploadWithFallback(activeEndpoint) { liveMbps, fraction ->
             emit(
                 SpeedTestEvent.Progress(
                     phase = SpeedTestPhase.UPLOAD,
@@ -143,7 +145,7 @@ class SpeedTestEngine(
             timestampMillis = System.currentTimeMillis(),
             networkType = networkType,
             status = TestStatus.COMPLETED,
-            serverName = config.serverDisplayName,
+            serverName = activeEndpoint.displayName,
             bytesDownloaded = downloadResult.bytesTransferred,
             bytesUploaded = uploadResult.bytesTransferred,
             errorMessage = null
@@ -188,7 +190,7 @@ class SpeedTestEngine(
             )
             is ServerHttpException -> SpeedTestEvent.Failed(
                 title = "Test Server Error",
-                message = "The speed test server returned HTTP ${throwable.code}. Please try again shortly.",
+                message = "The speed test server returned HTTP ${throwable.code} during ${throwable.phase}. Please try again shortly.",
                 isNetworkError = false
             )
             is IOException -> SpeedTestEvent.Failed(
@@ -214,9 +216,59 @@ class SpeedTestEngine(
         val bytesTransferred: Long
     )
 
-    private class ServerHttpException(val code: Int) : IOException("HTTP error $code")
+    private class ServerHttpException(
+        val code: Int,
+        val phase: String
+    ) : IOException("HTTP error $code during $phase")
+
+    private fun appendCacheBuster(url: String): String {
+        val separator = if (url.contains("?")) "&" else "?"
+        return "${url}${separator}t=${System.nanoTime()}"
+    }
+
+    private fun buildRequest(
+        url: String,
+        endpoint: SpeedTestEndpoint,
+        body: RequestBody? = null
+    ): Request {
+        val builder = Request.Builder()
+            .url(appendCacheBuster(url))
+            .cacheControl(CacheControl.FORCE_NETWORK)
+            .header("User-Agent", config.userAgent)
+            .header("Accept", "*/*")
+            .header("Referer", endpoint.referer)
+            .header("Origin", endpoint.origin)
+
+        return if (body != null) {
+            builder.post(body).build()
+        } else {
+            builder.get().build()
+        }
+    }
+
+    private suspend fun selectReachableEndpoint(): SpeedTestEndpoint {
+        var lastError: Throwable? = null
+        for (endpoint in config.endpoints) {
+            currentCoroutineContext().ensureActive()
+            try {
+                val request = buildRequest(endpoint.pingUrl, endpoint)
+                client.newCall(request).execute().use { response ->
+                    if (response.isSuccessful) {
+                        response.body?.close()
+                        return endpoint
+                    } else {
+                        lastError = ServerHttpException(response.code, "server check")
+                    }
+                }
+            } catch (e: IOException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("No speed test servers are currently reachable.")
+    }
 
     private suspend fun measurePingAndJitter(
+        endpoint: SpeedTestEndpoint,
         onSample: suspend (fraction: Float, latestPingMs: Double) -> Unit
     ): PingMeasurement {
         val samples = mutableListOf<Double>()
@@ -224,16 +276,12 @@ class SpeedTestEngine(
 
         for (i in 0 until totalAttempts) {
             currentCoroutineContext().ensureActive()
-            val request = Request.Builder()
-                .url("${config.pingUrl}&t=${System.nanoTime()}")
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .get()
-                .build()
+            val request = buildRequest(endpoint.pingUrl, endpoint)
 
             val startNs = System.nanoTime()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw ServerHttpException(response.code)
+                    throw ServerHttpException(response.code, "ping")
                 }
                 response.body?.bytes()
             }
@@ -250,7 +298,6 @@ class SpeedTestEngine(
             throw IOException("Unable to measure ping latency.")
         }
 
-        // Trim highest outlier if we have enough samples for cleaner latency
         val sorted = samples.sorted()
         val effectiveSamples = if (sorted.size >= 5) sorted.dropLast(1) else sorted
         val avgPing = effectiveSamples.average()
@@ -271,15 +318,28 @@ class SpeedTestEngine(
         )
     }
 
+    private suspend fun measureDownloadWithFallback(
+        primary: SpeedTestEndpoint,
+        onProgress: suspend (liveMbps: Double, fraction: Float) -> Unit
+    ): TransferMeasurement {
+        val candidates = listOf(primary) + config.endpoints.filter { it != primary }
+        var lastError: Throwable? = null
+        for (endpoint in candidates) {
+            try {
+                return measureDownload(endpoint, onProgress)
+            } catch (e: ServerHttpException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("Download test failed across all servers.")
+    }
+
     private suspend fun measureDownload(
+        endpoint: SpeedTestEndpoint,
         onProgress: suspend (liveMbps: Double, fraction: Float) -> Unit
     ): TransferMeasurement {
         currentCoroutineContext().ensureActive()
-        val request = Request.Builder()
-            .url("${config.downloadUrl}&t=${System.nanoTime()}")
-            .cacheControl(CacheControl.FORCE_NETWORK)
-            .get()
-            .build()
+        val request = buildRequest(endpoint.downloadUrl, endpoint)
 
         var totalBytes = 0L
         val startNs = System.nanoTime()
@@ -288,7 +348,7 @@ class SpeedTestEngine(
 
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw ServerHttpException(response.code)
+                throw ServerHttpException(response.code, "download")
             }
             val body = response.body ?: throw IOException("Empty download response from test server.")
             val input = body.byteStream()
@@ -328,7 +388,25 @@ class SpeedTestEngine(
         return TransferMeasurement(mbps = finalMbps, bytesTransferred = totalBytes)
     }
 
+    private suspend fun measureUploadWithFallback(
+        primary: SpeedTestEndpoint,
+        onProgress: suspend (liveMbps: Double, fraction: Float) -> Unit
+    ): TransferMeasurement {
+        val uploadCandidates = (listOf(primary.uploadUrl) + config.fallbackUploadUrls).distinct()
+        var lastError: Throwable? = null
+        for (uploadUrl in uploadCandidates) {
+            try {
+                return measureUpload(uploadUrl, primary, onProgress)
+            } catch (e: ServerHttpException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: IOException("Upload test failed across all servers.")
+    }
+
     private suspend fun measureUpload(
+        uploadUrl: String,
+        endpoint: SpeedTestEndpoint,
         onProgress: suspend (liveMbps: Double, fraction: Float) -> Unit
     ): TransferMeasurement {
         currentCoroutineContext().ensureActive()
@@ -339,9 +417,7 @@ class SpeedTestEngine(
         var bytesWritten = 0L
         val startNs = System.nanoTime()
         var lastEmitNs = startNs
-        val progressQueue = mutableListOf<Pair<Double, Float>>()
 
-        // Measure upload in bounded chunks so we can emit live progress safely on the coroutine
         val chunkPayloadBytes = 512 * 1024L // 512 KB per streaming upload burst
         val mediaType = "application/octet-stream".toMediaType()
 
@@ -366,15 +442,11 @@ class SpeedTestEngine(
                 }
             }
 
-            val request = Request.Builder()
-                .url("${config.uploadUrl}?t=${System.nanoTime()}")
-                .cacheControl(CacheControl.FORCE_NETWORK)
-                .post(requestBody)
-                .build()
+            val request = buildRequest(uploadUrl, endpoint, requestBody)
 
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    throw ServerHttpException(response.code)
+                    throw ServerHttpException(response.code, "upload")
                 }
                 response.body?.close()
             }
