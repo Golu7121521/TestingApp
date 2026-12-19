@@ -5,45 +5,41 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-val buildNum = (project.findProperty("buildNumber") as? String)?.toIntOrNull() ?: 1
-
 android {
-    namespace = "com.netspeed.tester"
-    compileSdk = 34
+    namespace = "com.netpulse.speedtest"
+    compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.netspeed.tester"
-        minSdk = 24
-        targetSdk = 34
-        versionCode = buildNum
-        versionName = "1.0.$buildNum"
+        applicationId = "com.netpulse.speedtest"
+        minSdk = 26
+        targetSdk = 35
+        versionCode = 1
+        versionName = "1.0.0"
 
-        vectorDrawables {
-            useSupportLibrary = true
-        }
-    }
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-    splits {
-        abi {
-            isEnable = true
-            reset()
-            include("arm64-v8a")
-            isUniversalApk = false
+        ndk {
+            abiFilters.clear()
+            abiFilters += "arm64-v8a"
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = false
         }
     }
 
@@ -69,36 +65,34 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
+    val composeBom = platform("androidx.compose:compose-bom:2024.10.01")
     implementation(composeBom)
 
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
-    implementation("androidx.activity:activity-compose:1.9.2")
-
-    // Compose UI & Material 3
+    // Core Jetpack Compose (Foundation, UI, Graphics, Animation - NO Material 3)
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
+    implementation("androidx.compose.runtime:runtime")
 
-    // Navigation
-    implementation("androidx.navigation:navigation-compose:2.8.1")
+    // AndroidX Core, Activity & Lifecycle
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
 
-    // Room Database
+    // Coroutines
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+
+    // Room Local Persistence
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
 
-    // DataStore Preferences
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-
-    // Networking (Real HTTP speed testing)
+    // OkHttp for real HTTP speed measurements
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    debugImplementation("androidx.compose.ui:ui-tooling")
 }

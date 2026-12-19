@@ -1,0 +1,13 @@
+NetPulse Speed Test — Local Font Licensing
+
+1. Lato Font Family (lato_regular.ttf, lato_medium.ttf, lato_semibold.ttf, lato_bold.ttf, lato_heavy.ttf)
+   Designer: Lukasz Dziedzic (tyPoland)
+   License: SIL Open Font License (OFL), Version 1.1
+   https://scripts.sil.org/OFL
+
+2. Liberation Mono Font Family (liberation_mono_regular.ttf, liberation_mono_bold.ttf)
+   Copyright: Red Hat, Inc.
+   License: SIL Open Font License (OFL), Version 1.1
+   https://scripts.sil.org/OFL
+
+Both font families are freely licensed for bundling in commercial and open-source Android applications.
