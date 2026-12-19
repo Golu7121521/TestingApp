@@ -1,5 +1,6 @@
 package com.netspeed.tester.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,52 +8,68 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Upload
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.netspeed.tester.data.QualityAnalyzer
 import com.netspeed.tester.data.SpeedUnit
 import com.netspeed.tester.network.NetworkState
+import com.netspeed.tester.network.TestMode
 import com.netspeed.tester.network.TestPhase
 import com.netspeed.tester.ui.components.AppCard
 import com.netspeed.tester.ui.components.GradientCard
@@ -62,9 +79,12 @@ import com.netspeed.tester.ui.components.InfoRow
 import com.netspeed.tester.ui.components.LiveDot
 import com.netspeed.tester.ui.components.PhaseStepper
 import com.netspeed.tester.ui.components.Pill
+import com.netspeed.tester.ui.components.QualityCard
+import com.netspeed.tester.ui.components.SegmentedControl
 import com.netspeed.tester.ui.components.SpeedGraph
 import com.netspeed.tester.ui.components.Speedometer
 import com.netspeed.tester.ui.components.StatTile
+import com.netspeed.tester.ui.components.fmtMB
 import com.netspeed.tester.ui.components.fmtMs
 import com.netspeed.tester.ui.components.fmtMs1
 import com.netspeed.tester.ui.components.fmtSec
@@ -89,19 +109,68 @@ private fun statusText(s: HomeUiState): String = when (s.status) {
     }
 }
 
+private fun shareText(s: HomeUiState, unit: SpeedUnit): String = buildString {
+    append("NetSpeed result (${s.networkType ?: "—"})\n")
+    s.downloadBps?.let { append("Download (avg): ${unit.format(it)} ${unit.label}\n") }
+    s.uploadBps?.let { append("Upload (avg): ${unit.format(it)} ${unit.label}\n") }
+    s.pingMs?.let { append("Ping (HTTP avg): ${fmtMs(it)} ms\n") }
+    s.jitterMs?.let { append("Jitter: ${fmtMs1(it)} ms\n") }
+    s.server?.let { append("Server: $it") }
+}
+
 @Composable
 fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
-    val unit by vm.unit.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
     val net by vm.network.collectAsStateWithLifecycle()
+    val mode by vm.mode.collectAsStateWithLifecycle()
+    val unit = settings.unit
     val cs = MaterialTheme.colorScheme
     val running = state.status == TestStatus.RUNNING
     val completed = state.status == TestStatus.COMPLETED
+    val context = LocalContext.current
+    val view = LocalView.current
+    val haptic = LocalHapticFeedback.current
+    var confirmMobile by remember { mutableStateOf(false) }
 
-    val gaugeValue = when (state.status) {
+    val keepOn = running && settings.keepScreenOn
+    DisposableEffect(keepOn) {
+        view.keepScreenOn = keepOn
+        onDispose { view.keepScreenOn = false }
+    }
+    LaunchedEffect(state.status) {
+        if (state.status == TestStatus.COMPLETED && settings.haptic) {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+
+    val onStart = {
+        if (net.type == "Mobile Data" && settings.warnMobile) confirmMobile = true else vm.startTest()
+    }
+
+    val steps = when (mode) {
+        TestMode.FULL -> listOf(TestPhase.PING, TestPhase.DOWNLOAD, TestPhase.UPLOAD)
+        TestMode.DOWNLOAD -> listOf(TestPhase.PING, TestPhase.DOWNLOAD)
+        TestMode.UPLOAD -> listOf(TestPhase.PING, TestPhase.UPLOAD)
+        TestMode.PING -> listOf(TestPhase.PING)
+    }
+
+    // gauge inputs
+    val pingOnlyDone = completed && state.downloadBps == null && state.uploadBps == null
+    val currentBps = when (state.status) {
         TestStatus.RUNNING -> state.liveBps
-        TestStatus.COMPLETED -> state.downloadBps ?: 0.0
+        TestStatus.COMPLETED -> state.downloadBps ?: state.uploadBps ?: 0.0
         else -> 0.0
+    }
+    val avgBps: Double? = when (state.status) {
+        TestStatus.RUNNING -> state.avgBps.takeIf { it > 0.0 }
+        TestStatus.COMPLETED -> state.downloadBps ?: state.uploadBps
+        else -> null
+    }
+    val peakBps: Double? = when (state.status) {
+        TestStatus.RUNNING -> state.livePeakBps.takeIf { it > 0.0 }
+        TestStatus.COMPLETED -> state.downloadPeakBps ?: state.uploadPeakBps
+        else -> null
     }
     val gaugeLabel = when (state.status) {
         TestStatus.RUNNING -> when (state.phase) {
@@ -109,11 +178,17 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
             TestPhase.UPLOAD -> "UPLOAD"
             else -> "PING"
         }
-        TestStatus.COMPLETED -> "AVG DOWNLOAD"
+        TestStatus.COMPLETED -> when {
+            pingOnlyDone -> "AVG PING"
+            state.downloadBps != null -> "AVG DOWNLOAD"
+            else -> "AVG UPLOAD"
+        }
         else -> "READY"
     }
+    val valueText = if (pingOnlyDone) fmtMs(state.pingMs) else unit.format(currentBps)
+    val unitText = if (pingOnlyDone) "ms" else unit.label
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         // Top app bar
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
@@ -140,15 +215,25 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
         ) {
             NetworkStrip(net, unit)
 
-            // Speedometer
-            Box(Modifier.fillMaxWidth().height(300.dp), contentAlignment = Alignment.Center) {
+            SegmentedControl(
+                options = TestMode.entries.map { it.label },
+                selected = mode.ordinal,
+                onSelect = { vm.setMode(TestMode.entries[it]) },
+                enabled = !running
+            )
+
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Speedometer(
-                    gaugeValue, unit, gaugeLabel, running,
-                    Modifier.fillMaxHeight().aspectRatio(1f)
+                    currentBps = currentBps, avgBps = avgBps, peakBps = peakBps,
+                    progress = if (running) state.progress else null,
+                    valueText = valueText, unitText = unitText, label = gaugeLabel,
+                    running = running, unit = unit,
+                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f)
                 )
             }
 
-            // Status + progress
+            GaugeLegend(currentBps, avgBps, peakBps, unit)
+
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     statusText(state),
@@ -171,16 +256,20 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
                         trackColor = cs.surfaceVariant
                     )
+                } else {
+                    Text(
+                        "${settings.durationSec}s per phase · ${settings.connections} connections",
+                        style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
+                    )
                 }
             }
 
-            PhaseStepper(state.phase, running, completed)
+            PhaseStepper(steps, state.phase, running, completed)
 
-            // Start / cancel
             if (running) {
                 Row(
                     Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
-                        .background(cs.surface.copy(alpha = 0.8f))
+                        .background(cs.surface.copy(alpha = 0.85f))
                         .clickable(onClick = vm::cancelTest),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -192,7 +281,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                 Row(
                     Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
                         .background(Brush.horizontalGradient(listOf(cs.primary, cs.secondary)))
-                        .clickable(onClick = vm::startTest),
+                        .clickable(onClick = onStart),
                     horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
@@ -209,7 +298,6 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                 }
             }
 
-            // Live graph card
             if (running && (state.phase == TestPhase.DOWNLOAD || state.phase == TestPhase.UPLOAD)) {
                 val isUp = state.phase == TestPhase.UPLOAD
                 val color = if (isUp) NetColors.Violet else cs.primary
@@ -246,7 +334,6 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                 }
             }
 
-            // Download / upload average cards
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 SpeedResultCard(
                     "DOWNLOAD", Icons.Rounded.Download, cs.primary, cs.secondary,
@@ -258,14 +345,36 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                 )
             }
 
-            // Ping / jitter / duration
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatTile("AVG PING", fmtMs(state.pingMs), "ms (HTTP)", Icons.Rounded.Bolt, NetColors.Success, Modifier.weight(1f))
                 StatTile("JITTER", fmtMs1(state.jitterMs), "ms", Icons.Rounded.SignalCellularAlt, cs.secondary, Modifier.weight(1f))
                 StatTile("DURATION", fmtSec(state.durationMs), "seconds", Icons.Rounded.Timer, NetColors.BrightBlue, Modifier.weight(1f))
             }
 
-            // Details
+            if (completed) {
+                val quality = remember(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs) {
+                    QualityAnalyzer.analyze(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs)
+                }
+                if (quality != null) QualityCard(quality)
+
+                Row(
+                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                        .background(cs.surface.copy(alpha = 0.85f))
+                        .clickable {
+                            val i = Intent(Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(Intent.EXTRA_TEXT, shareText(state, unit))
+                            }
+                            context.startActivity(Intent.createChooser(i, "Share result"))
+                        },
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Share, null, tint = cs.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("SHARE RESULT", fontWeight = FontWeight.Bold, color = cs.primary)
+                }
+            }
+
             AppCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconBubble(Icons.Rounded.Dns, cs.primary, 34)
@@ -280,10 +389,51 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                     state.timestamp?.let { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date(it)) } ?: "—"
                 )
                 InfoRow("Connection status", if (net.connected) "Connected" else "Disconnected")
+                InfoRow(
+                    "Data used",
+                    if (completed) "↓ ${fmtMB(state.downloadBytes)}  ↑ ${fmtMB(state.uploadBytes)}" else "—"
+                )
                 InfoRow("Latency method", "HTTP request (not ICMP)")
             }
             Spacer(Modifier.height(16.dp))
         }
+    }
+
+    if (confirmMobile) {
+        AlertDialog(
+            onDismissRequest = { confirmMobile = false },
+            title = { Text("Use mobile data?") },
+            text = {
+                Text(
+                    "You are on mobile data. A speed test can use a lot of data, especially on fast 5G " +
+                        "connections with long test durations."
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmMobile = false; vm.startTest() }) { Text("Start") } },
+            dismissButton = { TextButton(onClick = { confirmMobile = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun GaugeLegend(current: Double, avg: Double?, peak: Double?, unit: SpeedUnit) {
+    val cs = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+        LegendItem("CURRENT", unit.format(current), cs.primary)
+        LegendItem("AVG", avg?.let { unit.format(it) } ?: "—", cs.onSurface)
+        LegendItem("PEAK", peak?.let { unit.format(it) } ?: "—", NetColors.Amber)
+    }
+}
+
+@Composable
+private fun LegendItem(title: String, value: String, dot: Color) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Spacer(Modifier.width(6.dp))
+            Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -301,10 +451,7 @@ private fun SpeedResultCard(
             Pill("AVG", from)
         }
         Spacer(Modifier.height(12.dp))
-        Text(
-            avg?.let { unit.format(it) } ?: "—",
-            fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1
-        )
+        Text(avg?.let { unit.format(it) } ?: "—", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
         Text(unit.label, style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
         Spacer(Modifier.height(10.dp))
         SpeedGraph(samples, from, Modifier.fillMaxWidth().height(42.dp))

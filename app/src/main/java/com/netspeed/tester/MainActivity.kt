@@ -27,8 +27,8 @@ class MainActivity : ComponentActivity() {
             val home: HomeViewModel = viewModel(factory = factory)
             val history: HistoryViewModel = viewModel(factory = factory)
             val settings: SettingsViewModel = viewModel(factory = factory)
-            val mode by settings.theme.collectAsStateWithLifecycle()
-            val dark = when (mode) {
+            val appSettings by settings.settings.collectAsStateWithLifecycle()
+            val dark = when (appSettings.theme) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
                 ThemeMode.DARK -> true

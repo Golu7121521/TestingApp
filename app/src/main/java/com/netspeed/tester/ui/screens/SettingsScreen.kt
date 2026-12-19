@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +24,7 @@ import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.SettingsBrightness
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,34 +47,78 @@ import com.netspeed.tester.ui.components.AppCard
 import com.netspeed.tester.ui.components.IconBubble
 import com.netspeed.tester.ui.components.OptionTile
 import com.netspeed.tester.ui.components.ScreenHeader
+import com.netspeed.tester.ui.components.SegmentedControl
 import com.netspeed.tester.ui.components.TextDialog
+import com.netspeed.tester.ui.components.ToggleRow
 import com.netspeed.tester.ui.viewmodel.SettingsViewModel
 
 @Composable
-fun SettingsScreen(vm: SettingsViewModel, onOpenAbout: () -> Unit) {
-    val unit by vm.unit.collectAsStateWithLifecycle()
-    val theme by vm.theme.collectAsStateWithLifecycle()
+fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenAbout: () -> Unit) {
+    val settings by vm.settings.collectAsStateWithLifecycle()
     var confirmClear by remember { mutableStateOf(false) }
     var showPrivacy by remember { mutableStateOf(false) }
     var showLicenses by remember { mutableStateOf(false) }
+    var slider by remember(settings.durationSec) { mutableStateOf(settings.durationSec.toFloat()) }
     val cs = MaterialTheme.colorScheme
 
-    Column(Modifier.fillMaxSize()) {
-        ScreenHeader("Settings")
+    val presets = listOf(5, 10, 20, 30, 60)
+    val conns = listOf(1, 2, 4, 8)
+
+    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+        ScreenHeader("Settings", onBack = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             AppCard {
+                SectionTitle("Test duration")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Per phase", Modifier.weight(1f), color = cs.onSurfaceVariant)
+                    Text("${slider.toInt()} s", fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium, color = cs.primary)
+                }
+                Slider(
+                    value = slider,
+                    onValueChange = { slider = it },
+                    onValueChangeFinished = { vm.setDuration(slider.toInt()) },
+                    valueRange = 5f..60f,
+                    steps = 10
+                )
+                SegmentedControl(
+                    options = presets.map { "${it}s" },
+                    selected = presets.indexOf(settings.durationSec),
+                    onSelect = { vm.setDuration(presets[it]) }
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Longer tests give a steadier average, especially on fast 5G. " +
+                        "A full test takes about ${settings.durationSec * 2 + 3} seconds.",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
+                )
+                Spacer(Modifier.height(14.dp))
+                SectionTitle("Parallel connections")
+                SegmentedControl(
+                    options = conns.map { "$it" },
+                    selected = conns.indexOf(settings.connections),
+                    onSelect = { vm.setConnections(conns[it]) }
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "More connections can reach higher speeds on fast links.",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
+                )
+            }
+
+            AppCard {
                 SectionTitle("Speed unit")
                 SpeedUnit.entries.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         pair.forEach { u ->
-                            OptionTile(u.label, u.description, u == unit, Modifier.weight(1f)) { vm.setUnit(u) }
+                            OptionTile(u.label, u.description, u == settings.unit, Modifier.weight(1f)) { vm.setUnit(u) }
                         }
                     }
                 }
             }
+
             AppCard {
                 SectionTitle("Appearance")
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -82,10 +128,18 @@ fun SettingsScreen(vm: SettingsViewModel, onOpenAbout: () -> Unit) {
                             ThemeMode.LIGHT -> Icons.Rounded.LightMode
                             ThemeMode.DARK -> Icons.Rounded.DarkMode
                         }
-                        OptionTile(m.label, null, m == theme, Modifier.weight(1f), icon) { vm.setTheme(m) }
+                        OptionTile(m.label, null, m == settings.theme, Modifier.weight(1f), icon) { vm.setTheme(m) }
                     }
                 }
             }
+
+            AppCard {
+                SectionTitle("Behavior")
+                ToggleRow("Keep screen on", "Prevent the screen from sleeping during a test", settings.keepScreenOn) { vm.setKeepScreenOn(it) }
+                ToggleRow("Mobile data warning", "Ask before testing on mobile data", settings.warnMobile) { vm.setWarnMobile(it) }
+                ToggleRow("Haptic feedback", "Vibrate briefly when a test completes", settings.haptic) { vm.setHaptic(it) }
+            }
+
             AppCard {
                 SectionTitle("Other")
                 ActionRow(Icons.Rounded.DeleteSweep, "Clear Test History", null) { confirmClear = true }

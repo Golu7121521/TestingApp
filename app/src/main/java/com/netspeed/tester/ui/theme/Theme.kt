@@ -1,9 +1,12 @@
 package com.netspeed.tester.ui.theme
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 object NetColors {
@@ -12,6 +15,7 @@ object NetColors {
     val Cyan = Color(0xFF22D3EE)
     val BrightBlue = Color(0xFF60A5FA)
     val Violet = Color(0xFF8B5CF6)
+    val Amber = Color(0xFFFFB020)
 }
 
 private val DarkColors = darkColorScheme(
@@ -48,5 +52,15 @@ private val LightColors = lightColorScheme(
 
 @Composable
 fun NetSpeedTheme(dark: Boolean, content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (dark) DarkColors else LightColors, content = content)
+    val scheme = if (dark) DarkColors else LightColors
+    MaterialTheme(colorScheme = scheme) {
+        // Surface provides LocalContentColor, so Text/Icon default to onBackground
+        // instead of black (this was the cause of dark text in dark mode).
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = Color.Transparent,
+            contentColor = scheme.onBackground,
+            content = content
+        )
+    }
 }

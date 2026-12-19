@@ -39,6 +39,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.layout.widthIn
+import com.netspeed.tester.data.Quality
+import com.netspeed.tester.data.Rating
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -237,114 +242,6 @@ fun OptionTile(
 
 // ---------- Speed visuals ----------
 
-/** Maps speed to 0..1 on a logarithmic scale (0 – 250 MB/s) so low and high speeds are both readable. */
-fun gaugeFraction(bytesPerSecond: Double): Float {
-    if (bytesPerSecond <= 0) return 0f
-    val ref = 0.5 * 1_048_576.0
-    val cap = 250.0 * 1_048_576.0
-    return (ln(1 + bytesPerSecond / ref) / ln(1 + cap / ref)).toFloat().coerceIn(0f, 1f)
-}
-
-@Composable
-fun Speedometer(
-    bytesPerSecond: Double, unit: SpeedUnit, label: String, running: Boolean, modifier: Modifier = Modifier
-) {
-    val fraction by animateFloatAsState(
-        targetValue = gaugeFraction(bytesPerSecond),
-        animationSpec = tween(450, easing = FastOutSlowInEasing),
-        label = "gauge"
-    )
-    val pulse by rememberInfiniteTransition(label = "pulse").animateFloat(
-        0.5f, 1f, infiniteRepeatable(tween(1000), RepeatMode.Reverse), label = "pulseValue"
-    )
-    val cs = MaterialTheme.colorScheme
-    val primary = cs.primary
-    val secondary = cs.secondary
-    val track = cs.surfaceVariant
-    val dim = cs.onSurfaceVariant
-
-    Box(modifier, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize()) {
-            val s = size.minDimension
-            val ctr = center
-            val tickLen = 11.dp.toPx()
-            val stroke = 18.dp.toPx()
-            val tickOuter = s / 2 - 4.dp.toPx()
-            val arcR = tickOuter - tickLen - 10.dp.toPx() - stroke / 2
-            val arcSize = Size(arcR * 2, arcR * 2)
-            val topLeft = Offset(ctr.x - arcR, ctr.y - arcR)
-
-            // inner glow
-            val glowAlpha = if (running) 0.26f * pulse else 0.12f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    listOf(primary.copy(alpha = glowAlpha), Color.Transparent), center = ctr, radius = arcR
-                ),
-                radius = arcR, center = ctr
-            )
-
-            // ticks
-            for (i in 0..60) {
-                val ang = Math.toRadians(150.0 + 4.0 * i)
-                val long = i % 5 == 0
-                val len = if (long) tickLen else tickLen * 0.55f
-                val active = i / 60f <= fraction + 0.0001f && fraction > 0.001f
-                val color = if (active) lerp(primary, secondary, i / 60f) else dim.copy(alpha = 0.28f)
-                val c = cos(ang).toFloat()
-                val sn = sin(ang).toFloat()
-                drawLine(
-                    color,
-                    Offset(ctr.x + (tickOuter - len) * c, ctr.y + (tickOuter - len) * sn),
-                    Offset(ctr.x + tickOuter * c, ctr.y + tickOuter * sn),
-                    strokeWidth = if (long) 2.5.dp.toPx() else 1.5.dp.toPx(),
-                    cap = StrokeCap.Round
-                )
-            }
-
-            val style = Stroke(width = stroke, cap = StrokeCap.Round)
-            drawArc(track.copy(alpha = 0.6f), 150f, 240f, false, topLeft, arcSize, style = style)
-
-            if (fraction > 0.001f) {
-                rotate(150f, pivot = ctr) {
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colorStops = arrayOf(
-                                0f to primary.copy(alpha = 0.28f), 0.667f to secondary.copy(alpha = 0.28f),
-                                1f to secondary.copy(alpha = 0.28f)
-                            ),
-                            center = ctr
-                        ),
-                        startAngle = 0f, sweepAngle = 240f * fraction, useCenter = false,
-                        topLeft = topLeft, size = arcSize, style = Stroke(width = stroke * 1.9f, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        brush = Brush.sweepGradient(
-                            colorStops = arrayOf(0f to primary, 0.667f to secondary, 1f to secondary),
-                            center = ctr
-                        ),
-                        startAngle = 0f, sweepAngle = 240f * fraction, useCenter = false,
-                        topLeft = topLeft, size = arcSize, style = style
-                    )
-                }
-            }
-
-            val a = Math.toRadians((150f + 240f * fraction).toDouble())
-            val knob = Offset(ctr.x + (arcR * cos(a)).toFloat(), ctr.y + (arcR * sin(a)).toFloat())
-            drawCircle(Color.White, radius = 10.dp.toPx(), center = knob)
-            drawCircle(primary, radius = 5.5.dp.toPx(), center = knob)
-        }
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Pill(label, secondary)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                unit.format(bytesPerSecond), fontSize = 54.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1,
-                color = cs.onSurface
-            )
-            Text(unit.label, style = MaterialTheme.typography.titleMedium, color = secondary, fontWeight = FontWeight.SemiBold)
-        }
-    }
-}
-
 private fun speedPath(samples: List<Float>, w: Float, h: Float, maxV: Float, close: Boolean): Path {
     val stepX = w / (samples.size - 1)
     fun yOf(v: Float): Float = h - (v / maxV) * h * 0.88f - h * 0.06f
@@ -390,22 +287,23 @@ fun SpeedGraph(samples: List<Float>, color: Color, modifier: Modifier = Modifier
     }
 }
 
+fun fmtMB(bytes: Long): String = String.format(Locale.US, "%.1f MB", bytes / 1_048_576.0)
+
 @Composable
-fun PhaseStepper(phase: TestPhase, running: Boolean, completed: Boolean) {
+fun PhaseStepper(steps: List<TestPhase>, phase: TestPhase, running: Boolean, completed: Boolean) {
     val cs = MaterialTheme.colorScheme
-    val steps = listOf("Ping", "Download", "Upload")
-    val idx = when (phase) {
-        TestPhase.PING -> 0
-        TestPhase.DOWNLOAD -> 1
-        TestPhase.UPLOAD -> 2
-        TestPhase.DONE -> 3
-        TestPhase.IDLE -> -1
-    }
+    val idx = if (phase == TestPhase.DONE) steps.size else steps.indexOf(phase)
     val pulse by rememberInfiniteTransition(label = "step").animateFloat(
         0.55f, 1f, infiniteRepeatable(tween(800), RepeatMode.Reverse), label = "stepPulse"
     )
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        steps.forEachIndexed { i, name ->
+        steps.forEachIndexed { i, step ->
+            val name = when (step) {
+                TestPhase.PING -> "Ping"
+                TestPhase.DOWNLOAD -> "Download"
+                TestPhase.UPLOAD -> "Upload"
+                else -> ""
+            }
             val done = completed || (running && idx > i)
             val active = running && idx == i
             Column(Modifier.width(72.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -420,7 +318,10 @@ fun PhaseStepper(phase: TestPhase, running: Boolean, completed: Boolean) {
                     contentAlignment = Alignment.Center
                 ) {
                     if (done) Icon(Icons.Rounded.Check, null, tint = Color.White, modifier = Modifier.size(16.dp))
-                    else Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = if (active) Color.White else cs.onSurfaceVariant)
+                    else Text(
+                        "${i + 1}", style = MaterialTheme.typography.labelMedium,
+                        color = if (active) Color.White else cs.onSurfaceVariant
+                    )
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -434,6 +335,97 @@ fun PhaseStepper(phase: TestPhase, running: Boolean, completed: Boolean) {
                     Modifier.weight(1f).padding(top = 13.dp).height(2.dp).clip(RoundedCornerShape(1.dp))
                         .background(if (completed || (running && idx > i)) NetColors.Success else cs.surfaceVariant)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun SegmentedControl(
+    options: List<String>, selected: Int, onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier, enabled: Boolean = true
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        modifier.fillMaxWidth().alpha(if (enabled) 1f else 0.5f)
+            .clip(RoundedCornerShape(16.dp)).background(cs.surfaceVariant.copy(alpha = 0.55f)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        options.forEachIndexed { i, text ->
+            val sel = i == selected
+            Box(
+                Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                    .background(if (sel) cs.primary else Color.Transparent)
+                    .clickable(enabled = enabled) { onSelect(i) }
+                    .padding(vertical = 9.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text, maxLines = 1, style = MaterialTheme.typography.labelLarge,
+                    color = if (sel) Color.White else cs.onSurfaceVariant,
+                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ToggleRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+fun QualityCard(q: Quality) {
+    val cs = MaterialTheme.colorScheme
+    val track = cs.surfaceVariant
+    val ringColor = when {
+        q.score >= 85 -> NetColors.Success
+        q.score >= 65 -> cs.secondary
+        q.score >= 40 -> NetColors.Amber
+        else -> cs.error
+    }
+    AppCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.fillMaxSize()) {
+                    val st = 10.dp.toPx()
+                    val tl = Offset(st / 2, st / 2)
+                    val sz = Size(size.width - st, size.height - st)
+                    drawArc(track, -90f, 360f, false, tl, sz, style = Stroke(st))
+                    drawArc(ringColor, -90f, 360f * q.score / 100f, false, tl, sz, style = Stroke(st, cap = StrokeCap.Round))
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("${q.score}", fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("/100", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Column {
+                Text("Network quality", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+                Text(q.label, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, color = ringColor)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        q.useCases.forEach { uc ->
+            Row(
+                Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(uc.name, style = MaterialTheme.typography.bodyMedium)
+                when (uc.rating) {
+                    Rating.GREAT -> Pill("Great", NetColors.Success)
+                    Rating.OK -> Pill("Okay", NetColors.Amber)
+                    Rating.POOR -> Pill("Poor", cs.error)
+                }
             }
         }
     }
