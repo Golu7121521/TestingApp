@@ -205,8 +205,7 @@ public class SpeedTestEngine {
 
     private double runTransferPhase(Phase phase, TestConfig cfg) throws TestException {
         boolean download = phase == Phase.DOWNLOAD;
-        String url = validateUrl(download ? cfg.downloadUrl : cfg.uploadUrl,
-                download ? "download" : "upload");
+        String url = selectWorkingUrl(download, cfg);
 
         postPhaseStarted(phase);
         transferredBytes.set(0);
@@ -341,6 +340,74 @@ public class SpeedTestEngine {
     // ---------------------------------------------------------------------
     // Helpers
     // ---------------------------------------------------------------------
+
+    /** Alternative Cloudflare measurement hosts (documented to serve the same paths). */
+    private static final String[] FALLBACK_HOSTS = {
+            "t0.speed.cloudflare.com", "t1.speed.cloudflare.com",
+            "t2.speed.cloudflare.com", "t3.speed.cloudflare.com"};
+
+    /**
+     * Tries the configured URL first. If it is refused (403/404/network error),
+     * tries the fallback hosts with a small probe. Returns the first URL that works.
+     */
+    private String selectWorkingUrl(boolean download, TestConfig cfg) throws TestException {
+        String label = download ? "download" : "upload";
+        String primary = validateUrl(download ? cfg.downloadUrl : cfg.uploadUrl, label);
+
+        List<String> candidates = new ArrayList<>();
+        candidates.add(primary);
+        for (String host : FALLBACK_HOSTS) {
+            String alt = primary.replace("//speed.cloudflare.com", "//" + host);
+            if (!alt.equals(primary) && !candidates.contains(alt)) candidates.add(alt);
+        }
+
+        String lastError = null;
+        for (String candidate : candidates) {
+            checkCancelled();
+            try {
+                probe(candidate, download);
+                return candidate;
+            } catch (IOException e) {
+                lastError = (download ? "Download" : "Upload") + " failed: "
+                        + (e.getMessage() != null ? e.getMessage() : "network error");
+            }
+        }
+        throw new TestException(lastError != null ? lastError : "Server unreachable");
+    }
+
+    /** Sends a tiny request (1 KB) to check that a URL accepts traffic. */
+    private void probe(String url, boolean download) throws IOException {
+        String probeUrl = download ? url
+                : url + (url.contains("?") ? "&" : "?") + "bytes=1024";
+        HttpURLConnection c = (HttpURLConnection) new URL(probeUrl).openConnection();
+        c.setConnectTimeout(AppConfig.HTTP_CONNECT_TIMEOUT_MS);
+        c.setReadTimeout(AppConfig.HTTP_READ_TIMEOUT_MS);
+        c.setUseCaches(false);
+        c.setRequestProperty("User-Agent", AppConfig.USER_AGENT);
+        c.setRequestProperty("Accept", "*/*");
+        try {
+            if (download) {
+                c.setRequestMethod("GET");
+                int code = c.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException(httpMessage(code));
+                try (InputStream in = c.getInputStream()) {
+                    in.read(new byte[1024]);
+                }
+            } else {
+                c.setRequestMethod("POST");
+                c.setDoOutput(true);
+                c.setFixedLengthStreamingMode(1024);
+                c.setRequestProperty("Content-Type", "application/octet-stream");
+                try (OutputStream out = c.getOutputStream()) {
+                    out.write(new byte[1024]);
+                }
+                int code = c.getResponseCode();
+                if (code < 200 || code >= 300) throw new IOException(httpMessage(code));
+            }
+        } finally {
+            c.disconnect();
+        }
+    }
 
     private static String validateUrl(String raw, String label) throws TestException {
         if (raw == null || raw.trim().isEmpty()) throw new TestException(MSG_NOT_CONFIGURED);
