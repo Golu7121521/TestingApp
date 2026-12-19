@@ -26,11 +26,12 @@ import kotlin.random.Random
 /** Configurable endpoints and fixed parameters. Defaults use Cloudflare's public speed test endpoints. */
 data class TestConfig(
     val serverName: String = "Cloudflare (HTTP)",
-    val downloadUrl: String = "https://speed.cloudflare.com/__down?bytes=100000000",
+    val downloadBaseUrl: String = "https://speed.cloudflare.com/__down?bytes=",
+    val downloadSizes: List<Int> = listOf(25_000_000, 10_000_000, 1_000_000),
     val uploadUrl: String = "https://speed.cloudflare.com/__up",
     val pingUrl: String = "https://speed.cloudflare.com/__down?bytes=0",
     val pingCount: Int = 10,
-    val uploadChunkBytes: Int = 16 * 1024 * 1024,
+    val uploadSizes: List<Int> = listOf(8 * 1024 * 1024, 4 * 1024 * 1024, 1024 * 1024),
     val warmupMs: Long = 1_500,
     val connectTimeoutMs: Int = 8_000,
     val readTimeoutMs: Int = 8_000
@@ -96,9 +97,14 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
     private data class Latency(val avg: Double, val jitter: Double, val location: String?)
     private data class Throughput(val avg: Double, val peak: Double, val bytes: Long)
 
+    private val downloadSizeIdx = AtomicInteger(0)
+    private val uploadSizeIdx = AtomicInteger(0)
+
     suspend fun run(params: TestParams, onUpdate: (TestUpdate) -> Unit): SpeedTestResult =
         withContext(Dispatchers.IO) {
             val started = System.nanoTime()
+            downloadSizeIdx.set(0)
+            uploadSizeIdx.set(0)
             val doDown = params.mode == TestMode.FULL || params.mode == TestMode.DOWNLOAD
             val doUp = params.mode == TestMode.FULL || params.mode == TestMode.UPLOAD
             val tpCount = (if (doDown) 1 else 0) + (if (doUp) 1 else 0)
@@ -106,7 +112,7 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             val tpW = if (tpCount == 0) 0f else (1f - pingW) / tpCount
 
             onUpdate(TestUpdate(TestPhase.PING, progress = 0f))
-            val latency = measureLatency(pingW, onUpdate)
+            val latency = measureLatency(params, pingW, onUpdate)
             var base = pingW
             val nextAfterPing = if (doDown) TestPhase.DOWNLOAD else if (doUp) TestPhase.UPLOAD else TestPhase.DONE
             onUpdate(TestUpdate(nextAfterPing, progress = base, pingMs = latency.avg, jitterMs = latency.jitter))
@@ -152,12 +158,20 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             setRequestProperty("Cache-Control", "no-cache")
         }
 
-    private suspend fun measureLatency(pingW: Float, onUpdate: (TestUpdate) -> Unit): Latency {
+    private suspend fun measureLatency(params: TestParams, pingW: Float, onUpdate: (TestUpdate) -> Unit): Latency {
+        // In Ping-only mode the test runs for the selected duration; otherwise a quick fixed-count probe.
+        val timed = params.mode == TestMode.PING
+        val durationNs = params.durationMs * 1_000_000L
         val samples = ArrayList<Double>()
         var location: String? = null
         var lastError: Throwable? = null
-        for (i in 0..config.pingCount) { // index 0 is an unmeasured warm-up (connection setup)
+        var failures = 0
+        val startNs = System.nanoTime()
+        var i = 0 // index 0 is an unmeasured warm-up (connection setup)
+        while (true) {
             currentCoroutineContext().ensureActive()
+            val elapsed = System.nanoTime() - startNs
+            if (i > 0 && (if (timed) elapsed >= durationNs else i > config.pingCount)) break
             try {
                 val conn = open(config.pingUrl)
                 val t0 = System.nanoTime()
@@ -172,16 +186,24 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
                 }
             } catch (e: IOException) {
                 lastError = e
+                failures++
                 if (i == 0) throw SpeedTestException("Test failed: ${describeError(e)}", e)
+                if (failures >= 5 && samples.isEmpty()) break
             }
-            onUpdate(TestUpdate(TestPhase.PING, progress = pingW * i / config.pingCount))
+            i++
+            val frac = if (timed) (elapsed.toFloat() / durationNs).coerceIn(0f, 1f)
+            else (i.toFloat() / config.pingCount).coerceIn(0f, 1f)
+            val avgNow = if (samples.isEmpty()) null else samples.average()
+            val jitNow = if (samples.size >= 2) samples.zipWithNext { x, y -> abs(x - y) }.average() else null
+            onUpdate(TestUpdate(TestPhase.PING, progress = pingW * frac, pingMs = avgNow, jitterMs = jitNow))
+            if (timed) delay(60)
         }
         if (samples.isEmpty()) {
             throw SpeedTestException(
                 "Latency measurement failed: ${lastError?.let { describeError(it) } ?: "no response"}", lastError
             )
         }
-        val jitter = if (samples.size >= 2) samples.zipWithNext { a, b -> abs(a - b) }.average() else 0.0
+        val jitter = if (samples.size >= 2) samples.zipWithNext { x, y -> abs(x - y) }.average() else 0.0
         return Latency(samples.average(), jitter, location)
     }
 
@@ -273,10 +295,16 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
 
     private suspend fun downloadWorker(counter: AtomicLong, deadlineNs: Long) {
         val buf = ByteArray(128 * 1024)
+        val sizes = config.downloadSizes
         while (currentCoroutineContext().isActive && System.nanoTime() < deadlineNs) {
-            val conn = open(config.downloadUrl)
+            val idx = downloadSizeIdx.get().coerceAtMost(sizes.lastIndex)
+            val conn = open(config.downloadBaseUrl + sizes[idx])
             try {
                 val code = conn.responseCode
+                if (code in SIZE_REJECTED && idx < sizes.lastIndex) {
+                    downloadSizeIdx.compareAndSet(idx, idx + 1) // server refused this size, use a smaller one
+                    continue
+                }
                 if (code !in 200..299) throw IOException("Server returned HTTP $code")
                 conn.inputStream.use { input ->
                     while (true) {
@@ -295,27 +323,45 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
 
     private suspend fun uploadWorker(counter: AtomicLong, deadlineNs: Long) {
         val chunk = ByteArray(128 * 1024).also { Random.nextBytes(it) }
-        val total = config.uploadChunkBytes.toLong()
+        val sizes = config.uploadSizes
         while (currentCoroutineContext().isActive && System.nanoTime() < deadlineNs) {
+            val idx = uploadSizeIdx.get().coerceAtMost(sizes.lastIndex)
+            val total = sizes[idx].toLong()
             val conn = open(config.uploadUrl).apply {
                 requestMethod = "POST"
                 doOutput = true
                 setFixedLengthStreamingMode(total)
                 setRequestProperty("Content-Type", "application/octet-stream")
             }
+            var sent = 0L
             try {
-                var sent = 0L
-                val out = conn.outputStream
-                while (sent < total) {
-                    currentCoroutineContext().ensureActive()
-                    if (System.nanoTime() >= deadlineNs) return // finally disconnects; body left incomplete on purpose
-                    val n = minOf(chunk.size.toLong(), total - sent).toInt()
-                    out.write(chunk, 0, n)
-                    sent += n
-                    counter.addAndGet(n.toLong())
+                try {
+                    val out = conn.outputStream
+                    while (sent < total) {
+                        currentCoroutineContext().ensureActive()
+                        if (System.nanoTime() >= deadlineNs) return // finally disconnects; body left incomplete on purpose
+                        val n = minOf(chunk.size.toLong(), total - sent).toInt()
+                        out.write(chunk, 0, n)
+                        sent += n
+                        counter.addAndGet(n.toLong())
+                    }
+                    out.close()
+                } catch (e: IOException) {
+                    // server may reject an oversized body early; check for a size error and step down
+                    val code = try { conn.responseCode } catch (_: IOException) { -1 }
+                    if (code in SIZE_REJECTED && idx < sizes.lastIndex) {
+                        counter.addAndGet(-sent)
+                        uploadSizeIdx.compareAndSet(idx, idx + 1)
+                        continue
+                    }
+                    throw e
                 }
-                out.close()
                 val code = conn.responseCode
+                if (code in SIZE_REJECTED && idx < sizes.lastIndex) {
+                    counter.addAndGet(-sent)
+                    uploadSizeIdx.compareAndSet(idx, idx + 1)
+                    continue
+                }
                 if (code !in 200..299) throw IOException("Server returned HTTP $code")
                 conn.inputStream.use { it.readBytes() }
             } finally {
@@ -324,3 +370,5 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
         }
     }
 }
+
+private val SIZE_REJECTED = setOf(400, 403, 413)

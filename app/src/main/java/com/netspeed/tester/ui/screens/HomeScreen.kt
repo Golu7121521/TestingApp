@@ -185,8 +185,9 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
         }
         else -> "READY"
     }
-    val valueText = if (pingOnlyDone) fmtMs(state.pingMs) else unit.format(currentBps)
-    val unitText = if (pingOnlyDone) "ms" else unit.label
+    val showPing = pingOnlyDone || (running && (state.phase == TestPhase.PING || state.phase == TestPhase.IDLE))
+    val valueText = if (showPing) fmtMs(state.pingMs) else unit.format(currentBps)
+    val unitText = if (showPing) "ms" else unit.label
 
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         // Top app bar
