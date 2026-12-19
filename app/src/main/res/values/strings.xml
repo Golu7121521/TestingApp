@@ -1,3 +1,73 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">SpeedPulse</string>
+    <string name="app_name">Speed Tester</string>
+
+    <!-- Buttons -->
+    <string name="btn_start">Start Test</string>
+    <string name="btn_stop">Stop</string>
+    <string name="btn_history">History</string>
+    <string name="btn_settings">Settings</string>
+    <string name="btn_save">Save</string>
+    <string name="btn_reset">Reset to defaults</string>
+    <string name="btn_back">Back</string>
+    <string name="btn_clear_history">Clear history</string>
+
+    <!-- Titles -->
+    <string name="title_history">Test History</string>
+    <string name="title_settings">Settings</string>
+
+    <!-- Metric labels -->
+    <string name="label_ping">Ping ms</string>
+    <string name="label_jitter">Jitter ms</string>
+    <string name="label_metric_download">Download Mbps</string>
+    <string name="label_metric_upload">Upload Mbps</string>
+    <string name="label_ping_phase">Ping</string>
+    <string name="label_download">Download</string>
+    <string name="label_upload">Upload</string>
+    <string name="label_ready">Ready</string>
+    <string name="label_done">Done</string>
+    <string name="label_error">Error</string>
+
+    <!-- Status messages -->
+    <string name="status_ready">Ready to test</string>
+    <string name="status_testing_ping">Testing ping...</string>
+    <string name="status_testing_download">Testing download...</string>
+    <string name="status_testing_upload">Testing upload...</string>
+    <string name="status_completed">Test completed and saved to history</string>
+    <string name="status_no_internet">No internet connection</string>
+    <string name="status_server_not_configured">Server not configured</string>
+    <string name="status_stopping">Stopping...</string>
+    <string name="status_stopped">Test stopped</string>
+
+    <!-- Header -->
+    <string name="network_format">Network: %1$s</string>
+    <string name="server_format">Server: %1$s</string>
+    <string name="server_not_configured">Not configured</string>
+
+    <!-- History -->
+    <string name="history_empty">No tests yet. Run a speed test to see results here.</string>
+    <string name="history_clear_title">Clear history?</string>
+    <string name="history_clear_message">All saved test results will be deleted.</string>
+    <string name="dialog_clear">Clear</string>
+    <string name="dialog_cancel">Cancel</string>
+
+    <!-- Settings -->
+    <string name="settings_ping_host">Ping host</string>
+    <string name="settings_ping_port">Ping port</string>
+    <string name="settings_download_url">Download URL</string>
+    <string name="settings_upload_url">Upload URL</string>
+    <string name="settings_duration">Test duration</string>
+    <string name="settings_parallel">Parallel connections</string>
+    <string name="settings_note">Leave the URLs empty to show Server not configured. Use real speed test endpoints (see README).</string>
+
+    <!-- Content descriptions (accessibility) -->
+    <string name="cd_gauge">Speed gauge showing the current speed</string>
+    <string name="cd_graph">Speed graph of the last 60 samples</string>
+    <string name="cd_start">Start speed test</string>
+    <string name="cd_stop">Stop speed test</string>
+    <string name="cd_history">Open test history</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_network">Current network type</string>
+    <string name="cd_server">Current server host</string>
 </resources>

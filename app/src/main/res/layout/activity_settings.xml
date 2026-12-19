@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_primary"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+
+            <Button
+                android:id="@+id/btnBack"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_button_surface"
+                android:contentDescription="@string/cd_back"
+                android:minHeight="48dp"
+                android:minWidth="48dp"
+                android:text="@string/btn_back"
+                android:textAllCaps="false"
+                android:textColor="@color/text_primary" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:text="@string/title_settings"
+                android:textColor="@color/text_primary"
+                android:textSize="22sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="@string/settings_note"
+            android:textColor="@color/text_muted"
+            android:textSize="13sp" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_ping_host" />
+
+        <EditText
+            android:id="@+id/etPingHost"
+            style="@style/SettingsInput"
+            android:inputType="textUri" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_ping_port" />
+
+        <EditText
+            android:id="@+id/etPingPort"
+            style="@style/SettingsInput"
+            android:inputType="number" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_download_url" />
+
+        <EditText
+            android:id="@+id/etDownloadUrl"
+            style="@style/SettingsInput"
+            android:inputType="textUri" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_upload_url" />
+
+        <EditText
+            android:id="@+id/etUploadUrl"
+            style="@style/SettingsInput"
+            android:inputType="textUri" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_duration" />
+
+        <Spinner
+            android:id="@+id/spDuration"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <TextView
+            style="@style/SettingsLabel"
+            android:text="@string/settings_parallel" />
+
+        <Spinner
+            android:id="@+id/spParallel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp" />
+
+        <Button
+            android:id="@+id/btnSave"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_button_accent"
+            android:contentDescription="@string/cd_settings"
+            android:minHeight="48dp"
+            android:text="@string/btn_save"
+            android:textAllCaps="false"
+            android:textColor="@color/accent_text"
+            android:textStyle="bold" />
+
+        <Button
+            android:id="@+id/btnReset"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_button_surface"
+            android:minHeight="48dp"
+            android:text="@string/btn_reset"
+            android:textAllCaps="false"
+            android:textColor="@color/text_primary" />
+    </LinearLayout>
+</ScrollView>
