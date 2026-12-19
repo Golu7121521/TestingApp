@@ -1,1 +1,8 @@
-# default rules; minification disabled
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn javax.annotation.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+
+-keep class com.netspeed.tester.data.local.** { *; }

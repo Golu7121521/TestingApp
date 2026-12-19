@@ -6,9 +6,10 @@
 
     <application
         android:name=".NetSpeedApp"
-        android:allowBackup="false"
-        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="true"
+        android:icon="@drawable/ic_netspeed_launcher"
         android:label="@string/app_name"
+        android:roundIcon="@drawable/ic_netspeed_launcher"
         android:supportsRtl="true"
         android:theme="@style/Theme.NetSpeed"
         android:usesCleartextTraffic="false">
@@ -22,5 +23,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
     </application>
 </manifest>
