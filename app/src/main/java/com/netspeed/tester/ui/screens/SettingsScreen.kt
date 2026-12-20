@@ -64,7 +64,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenAbout: () ->
     val presets = listOf(5, 10, 20, 30, 60)
     val conns = listOf(1, 2, 4, 8)
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader("Settings", onBack = onBack)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),

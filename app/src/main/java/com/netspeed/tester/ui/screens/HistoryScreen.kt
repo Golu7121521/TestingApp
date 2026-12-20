@@ -83,7 +83,7 @@ fun HistoryScreen(vm: HistoryViewModel, onBack: () -> Unit) {
     var confirm by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader("History", onBack = onBack, actions = {
             if (!items.isNullOrEmpty()) {
                 IconButton(onClick = {

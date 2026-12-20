@@ -2,21 +2,20 @@ package com.netspeed.tester.ui.screens
 
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -92,6 +92,7 @@ import com.netspeed.tester.ui.theme.NetColors
 import com.netspeed.tester.ui.viewmodel.HomeUiState
 import com.netspeed.tester.ui.viewmodel.HomeViewModel
 import com.netspeed.tester.ui.viewmodel.TestStatus
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -131,6 +132,8 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
     val context = LocalContext.current
     val view = LocalView.current
     val haptic = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val scroll = rememberScrollState()
     var confirmMobile by remember { mutableStateOf(false) }
 
     val keepOn = running && settings.keepScreenOn
@@ -189,17 +192,17 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
     val valueText = if (showPing) fmtMs(state.pingMs) else unit.format(currentBps)
     val unitText = if (showPing) "ms" else unit.label
 
-    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        // Top app bar
+    Column(Modifier.fillMaxSize()) {
+        // Top app bar (fixed)
         Row(
-            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                Modifier.size(40.dp).clip(RoundedCornerShape(13.dp))
+                Modifier.size(38.dp).clip(RoundedCornerShape(12.dp))
                     .background(Brush.linearGradient(listOf(cs.primary, cs.secondary))),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Rounded.Speed, null, tint = Color.White, modifier = Modifier.size(24.dp)) }
+            ) { Icon(Icons.Rounded.Speed, null, tint = Color.White, modifier = Modifier.size(22.dp)) }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text("NetSpeed", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold)
@@ -210,193 +213,227 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
             HeaderIconButton(Icons.Rounded.Settings, "Settings", onOpenSettings)
         }
 
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            NetworkStrip(net, unit)
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            // First "screen": everything up to the Start button fits in the visible height.
+            val firstScreen = maxOf(maxHeight, 460.dp)
+            val firstScreenPx = with(density) { firstScreen.roundToPx() }
 
-            SegmentedControl(
-                options = TestMode.entries.map { it.label },
-                selected = mode.ordinal,
-                onSelect = { vm.setMode(TestMode.entries[it]) },
-                enabled = !running
-            )
-
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Speedometer(
-                    currentBps = currentBps, avgBps = avgBps, peakBps = peakBps,
-                    progress = if (running) state.progress else null,
-                    valueText = valueText, unitText = unitText, label = gaugeLabel,
-                    running = running, unit = unit,
-                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f)
-                )
-            }
-
-            GaugeLegend(currentBps, avgBps, peakBps, unit)
-
-            Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    statusText(state),
-                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = when (state.status) {
-                        TestStatus.COMPLETED -> NetColors.Success
-                        TestStatus.FAILED -> cs.error
-                        else -> cs.onSurface
-                    }
-                )
-                if (running) {
-                    Text(
-                        "Testing Progress... ${(state.progress * 100).toInt()}%",
-                        style = MaterialTheme.typography.labelLarge, color = cs.onSurfaceVariant
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { state.progress },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
-                        trackColor = cs.surfaceVariant
-                    )
-                } else {
-                    Text(
-                        "${settings.durationSec}s per phase · ${settings.connections} connections",
-                        style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
-                    )
+            LaunchedEffect(state.status) {
+                if (state.status == TestStatus.COMPLETED) {
+                    delay(600)
+                    scroll.animateScrollTo(firstScreenPx) // reveal the results automatically
+                } else if (state.status == TestStatus.RUNNING) {
+                    scroll.animateScrollTo(0)
                 }
             }
 
-            PhaseStepper(steps, state.phase, running, completed)
-
-            if (running) {
-                Row(
-                    Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
-                        .background(cs.surface.copy(alpha = 0.85f))
-                        .clickable(onClick = vm::cancelTest),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 16.dp)) {
+                // ---------- First screen ----------
+                Column(
+                    Modifier.fillMaxWidth().height(firstScreen),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Close, null, tint = cs.error)
-                    Spacer(Modifier.width(8.dp))
-                    Text("CANCEL TEST", fontWeight = FontWeight.ExtraBold, color = cs.error)
-                }
-            } else {
-                Row(
-                    Modifier.fillMaxWidth().height(58.dp).clip(RoundedCornerShape(29.dp))
-                        .background(Brush.horizontalGradient(listOf(cs.primary, cs.secondary)))
-                        .clickable(onClick = onStart),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
-                    Spacer(Modifier.width(8.dp))
-                    Text("START TEST", fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 16.sp)
-                }
-            }
+                    CompactNetworkStrip(net)
 
-            if (state.status == TestStatus.FAILED && state.error != null) {
-                AppCard {
-                    Text("Error", color = cs.error, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(state.error ?: "", style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-
-            if (running && (state.phase == TestPhase.DOWNLOAD || state.phase == TestPhase.UPLOAD)) {
-                val isUp = state.phase == TestPhase.UPLOAD
-                val color = if (isUp) NetColors.Violet else cs.primary
-                AppCard {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        LiveDot(NetColors.Success)
-                        Spacer(Modifier.width(8.dp))
-                        Text("LIVE", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
-                        Spacer(Modifier.weight(1f))
-                        Pill(if (isUp) "UPLOAD" else "DOWNLOAD", color)
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth()) {
-                        Column(Modifier.weight(1f)) {
-                            Text("CURRENT", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            Text(
-                                "${unit.format(state.liveBps)} ${unit.label}",
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("AVERAGE", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
-                            Text(
-                                "${unit.format(state.avgBps)} ${unit.label}",
-                                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    SpeedGraph(
-                        if (isUp) state.uploadSamples else state.downloadSamples, color,
-                        Modifier.fillMaxWidth().height(90.dp)
+                    SegmentedControl(
+                        options = TestMode.entries.map { it.label },
+                        selected = mode.ordinal,
+                        onSelect = { vm.setMode(TestMode.entries[it]) },
+                        enabled = !running
                     )
-                }
-            }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SpeedResultCard(
-                    "DOWNLOAD", Icons.Rounded.Download, cs.primary, cs.secondary,
-                    state.downloadBps, state.downloadPeakBps, state.downloadSamples, unit, Modifier.weight(1f)
-                )
-                SpeedResultCard(
-                    "UPLOAD", Icons.Rounded.Upload, NetColors.Violet, NetColors.ElectricBlue,
-                    state.uploadBps, state.uploadPeakBps, state.uploadSamples, unit, Modifier.weight(1f)
-                )
-            }
+                    // Gauge takes all remaining height and shrinks to fit
+                    BoxWithConstraints(
+                        Modifier.weight(1f).fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val side = minOf(maxWidth, maxHeight, 360.dp)
+                        Speedometer(
+                            currentBps = currentBps, avgBps = avgBps, peakBps = peakBps,
+                            progress = if (running) state.progress else null,
+                            valueText = valueText, unitText = unitText, label = gaugeLabel,
+                            running = running, unit = unit,
+                            modifier = Modifier.size(side)
+                        )
+                    }
 
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatTile("AVG PING", fmtMs(state.pingMs), "ms (HTTP)", Icons.Rounded.Bolt, NetColors.Success, Modifier.weight(1f))
-                StatTile("JITTER", fmtMs1(state.jitterMs), "ms", Icons.Rounded.SignalCellularAlt, cs.secondary, Modifier.weight(1f))
-                StatTile("DURATION", fmtSec(state.durationMs), "seconds", Icons.Rounded.Timer, NetColors.BrightBlue, Modifier.weight(1f))
-            }
+                    GaugeLegend(currentBps, avgBps, peakBps, unit)
 
-            if (completed) {
-                val quality = remember(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs) {
-                    QualityAnalyzer.analyze(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs)
-                }
-                if (quality != null) QualityCard(quality)
-
-                Row(
-                    Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
-                        .background(cs.surface.copy(alpha = 0.85f))
-                        .clickable {
-                            val i = Intent(Intent.ACTION_SEND).apply {
-                                type = "text/plain"
-                                putExtra(Intent.EXTRA_TEXT, shareText(state, unit))
+                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            statusText(state),
+                            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            color = when (state.status) {
+                                TestStatus.COMPLETED -> NetColors.Success
+                                TestStatus.FAILED -> cs.error
+                                else -> cs.onSurface
                             }
-                            context.startActivity(Intent.createChooser(i, "Share result"))
-                        },
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Share, null, tint = cs.primary)
-                    Spacer(Modifier.width(8.dp))
-                    Text("SHARE RESULT", fontWeight = FontWeight.Bold, color = cs.primary)
-                }
-            }
+                        )
+                        if (running) {
+                            Text(
+                                "Testing Progress... ${(state.progress * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            LinearProgressIndicator(
+                                progress = { state.progress },
+                                modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(3.dp)),
+                                trackColor = cs.surfaceVariant
+                            )
+                        } else if (state.status == TestStatus.FAILED && state.error != null) {
+                            Text(
+                                state.error ?: "", maxLines = 3, textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelMedium, color = cs.error
+                            )
+                        } else {
+                            Text(
+                                "${settings.durationSec}s per phase · ${settings.connections} connections",
+                                style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
 
-            AppCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconBubble(Icons.Rounded.Dns, cs.primary, 34)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Test details", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                    PhaseStepper(steps, state.phase, running, completed)
+
+                    if (running) {
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                                .background(cs.surface.copy(alpha = 0.85f))
+                                .clickable(onClick = vm::cancelTest),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Close, null, tint = cs.error)
+                            Spacer(Modifier.width(8.dp))
+                            Text("CANCEL TEST", fontWeight = FontWeight.ExtraBold, color = cs.error)
+                        }
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                                .background(Brush.horizontalGradient(listOf(cs.primary, cs.secondary)))
+                                .clickable(onClick = onStart),
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White)
+                            Spacer(Modifier.width(8.dp))
+                            Text("START TEST", fontWeight = FontWeight.ExtraBold, color = Color.White, fontSize = 16.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
                 }
-                Spacer(Modifier.height(6.dp))
-                InfoRow("Server", state.server ?: "—")
-                InfoRow("Network type", state.networkType ?: net.type)
-                InfoRow(
-                    "Test timestamp",
-                    state.timestamp?.let { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date(it)) } ?: "—"
-                )
-                InfoRow("Connection status", if (net.connected) "Connected" else "Disconnected")
-                InfoRow(
-                    "Data used",
-                    if (completed) "↓ ${fmtMB(state.downloadBytes)}  ↑ ${fmtMB(state.uploadBytes)}" else "—"
-                )
-                InfoRow("Latency method", "HTTP request (not ICMP)")
+
+                // ---------- Results (below the fold) ----------
+                Column(
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    if (running && (state.phase == TestPhase.DOWNLOAD || state.phase == TestPhase.UPLOAD)) {
+                        val isUp = state.phase == TestPhase.UPLOAD
+                        val color = if (isUp) NetColors.Violet else cs.primary
+                        AppCard {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                LiveDot(NetColors.Success)
+                                Spacer(Modifier.width(8.dp))
+                                Text("LIVE", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge)
+                                Spacer(Modifier.weight(1f))
+                                Pill(if (isUp) "UPLOAD" else "DOWNLOAD", color)
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(Modifier.fillMaxWidth()) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("CURRENT", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    Text(
+                                        "${unit.format(state.liveBps)} ${unit.label}",
+                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                                Column(Modifier.weight(1f)) {
+                                    Text("AVERAGE", style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+                                    Text(
+                                        "${unit.format(state.avgBps)} ${unit.label}",
+                                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            SpeedGraph(
+                                if (isUp) state.uploadSamples else state.downloadSamples, color,
+                                Modifier.fillMaxWidth().height(90.dp)
+                            )
+                        }
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        SpeedResultCard(
+                            "DOWNLOAD", Icons.Rounded.Download, cs.primary, cs.secondary,
+                            state.downloadBps, state.downloadPeakBps, state.downloadSamples, unit, Modifier.weight(1f)
+                        )
+                        SpeedResultCard(
+                            "UPLOAD", Icons.Rounded.Upload, NetColors.Violet, NetColors.ElectricBlue,
+                            state.uploadBps, state.uploadPeakBps, state.uploadSamples, unit, Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        StatTile("AVG PING", fmtMs(state.pingMs), "ms (HTTP)", Icons.Rounded.Bolt, NetColors.Success, Modifier.weight(1f))
+                        StatTile("JITTER", fmtMs1(state.jitterMs), "ms", Icons.Rounded.SignalCellularAlt, cs.secondary, Modifier.weight(1f))
+                        StatTile("DURATION", fmtSec(state.durationMs), "seconds", Icons.Rounded.Timer, NetColors.BrightBlue, Modifier.weight(1f))
+                    }
+
+                    if (completed) {
+                        val quality = remember(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs) {
+                            QualityAnalyzer.analyze(state.downloadBps, state.uploadBps, state.pingMs, state.jitterMs)
+                        }
+                        if (quality != null) QualityCard(quality)
+
+                        Row(
+                            Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
+                                .background(cs.surface.copy(alpha = 0.85f))
+                                .clickable {
+                                    val i = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, shareText(state, unit))
+                                    }
+                                    context.startActivity(Intent.createChooser(i, "Share result"))
+                                },
+                            horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.Share, null, tint = cs.primary)
+                            Spacer(Modifier.width(8.dp))
+                            Text("SHARE RESULT", fontWeight = FontWeight.Bold, color = cs.primary)
+                        }
+                    }
+
+                    AppCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconBubble(Icons.Rounded.Dns, cs.primary, 34)
+                            Spacer(Modifier.width(10.dp))
+                            Text("Test details", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        InfoRow("Server", state.server ?: "—")
+                        InfoRow("Network type", state.networkType ?: net.type)
+                        InfoRow(
+                            "Test timestamp",
+                            state.timestamp?.let { SimpleDateFormat("MMM d, yyyy HH:mm", Locale.getDefault()).format(Date(it)) } ?: "—"
+                        )
+                        InfoRow("Connection status", if (net.connected) "Connected" else "Disconnected")
+                        InfoRow("Metered connection", if (net.connected) (if (net.metered) "Yes" else "No") else "—")
+                        if (net.downBps != null && net.upBps != null) {
+                            InfoRow(
+                                "Link estimate (Android)",
+                                "↓ ${unit.format(net.downBps)} / ↑ ${unit.format(net.upBps)} ${unit.label}"
+                            )
+                        }
+                        InfoRow(
+                            "Data used",
+                            if (completed) "↓ ${fmtMB(state.downloadBytes)}  ↑ ${fmtMB(state.uploadBytes)}" else "—"
+                        )
+                        InfoRow("Latency method", "HTTP request (not ICMP)")
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
             }
-            Spacer(Modifier.height(16.dp))
         }
     }
 
@@ -412,6 +449,40 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
             },
             confirmButton = { TextButton(onClick = { confirmMobile = false; vm.startTest() }) { Text("Start") } },
             dismissButton = { TextButton(onClick = { confirmMobile = false }) { Text("Cancel") } }
+        )
+    }
+}
+
+@Composable
+private fun CompactNetworkStrip(net: NetworkState) {
+    val cs = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(20.dp)
+    val icon = when (net.type) {
+        "Wi-Fi" -> Icons.Rounded.Wifi
+        "Mobile Data" -> Icons.Rounded.SignalCellularAlt
+        "No connection" -> Icons.Rounded.WifiOff
+        else -> Icons.Rounded.Lan
+    }
+    val tint = if (net.connected) cs.primary else cs.error
+    Row(
+        Modifier.fillMaxWidth().clip(shape).background(cs.surface.copy(alpha = 0.78f))
+            .border(1.dp, cs.outline.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconBubble(icon, tint, 34)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(net.type, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
+            Text(
+                if (net.connected) "Connected" else "Not connected",
+                color = if (net.connected) NetColors.Success else cs.error,
+                style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold
+            )
+        }
+        Pill(
+            if (net.internet) "Internet OK" else if (net.connected) "Unverified" else "Offline",
+            if (net.internet) NetColors.Success else cs.error
         )
     }
 }
@@ -434,7 +505,7 @@ private fun LegendItem(title: String, value: String, dot: Color) {
             Spacer(Modifier.width(6.dp))
             Text(title, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
+        Text(value, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleSmall)
     }
 }
 
@@ -461,47 +532,5 @@ private fun SpeedResultCard(
             "Peak ${peak?.let { unit.format(it) } ?: "—"} ${unit.label}",
             style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
         )
-    }
-}
-
-@Composable
-private fun NetworkStrip(net: NetworkState, unit: SpeedUnit) {
-    val cs = MaterialTheme.colorScheme
-    val icon = when (net.type) {
-        "Wi-Fi" -> Icons.Rounded.Wifi
-        "Mobile Data" -> Icons.Rounded.SignalCellularAlt
-        "No connection" -> Icons.Rounded.WifiOff
-        else -> Icons.Rounded.Lan
-    }
-    val tint = if (net.connected) cs.primary else cs.error
-    AppCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconBubble(icon, tint, 44)
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(net.type, fontWeight = FontWeight.ExtraBold, style = MaterialTheme.typography.titleMedium)
-                Text(
-                    if (net.connected) "Connected" else "Not connected",
-                    color = if (net.connected) NetColors.Success else cs.error,
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold
-                )
-            }
-            Pill(
-                if (net.internet) "Internet OK" else if (net.connected) "Unverified" else "Offline",
-                if (net.internet) NetColors.Success else cs.error
-            )
-        }
-        if (net.connected) {
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Pill(if (net.metered) "Metered" else "Unmetered", cs.secondary)
-                if (net.downBps != null && net.upBps != null) {
-                    Text(
-                        "Link est. ↓ ${unit.format(net.downBps)} / ↑ ${unit.format(net.upBps)} ${unit.label}",
-                        style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
-                    )
-                }
-            }
-        }
     }
 }

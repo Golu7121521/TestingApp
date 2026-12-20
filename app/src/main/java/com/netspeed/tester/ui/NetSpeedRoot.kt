@@ -1,20 +1,38 @@
 package com.netspeed.tester.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
@@ -25,6 +43,13 @@ import com.netspeed.tester.ui.screens.SettingsScreen
 import com.netspeed.tester.ui.viewmodel.HistoryViewModel
 import com.netspeed.tester.ui.viewmodel.HomeViewModel
 import com.netspeed.tester.ui.viewmodel.SettingsViewModel
+import kotlinx.coroutines.launch
+
+// Swipe order (left → right):  Settings | History | Home
+// From Home, swiping right goes to History, and swiping right again goes to Settings.
+private const val PAGE_SETTINGS = 0
+private const val PAGE_HISTORY = 1
+private const val PAGE_HOME = 2
 
 @Composable
 fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: SettingsViewModel) {
@@ -52,32 +77,66 @@ fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: Setti
             )
         }
     ) {
-        // No bottom navigation: Home is the hub, other screens open from its header and have a back button.
         NavHost(
             navController = nav,
-            startDestination = "home",
+            startDestination = "main",
             modifier = Modifier.fillMaxSize(),
             enterTransition = { slideInHorizontally(tween(300)) { it / 6 } + fadeIn(tween(300)) },
             exitTransition = { fadeOut(tween(150)) },
             popEnterTransition = { fadeIn(tween(300)) },
             popExitTransition = { slideOutHorizontally(tween(250)) { it / 6 } + fadeOut(tween(200)) }
         ) {
-            composable("home") {
-                HomeScreen(
-                    home,
-                    onOpenHistory = { nav.navigate("history") { launchSingleTop = true } },
-                    onOpenSettings = { nav.navigate("settings") { launchSingleTop = true } }
-                )
-            }
-            composable("history") { HistoryScreen(history, onBack = { nav.popBackStack() }) }
-            composable("settings") {
-                SettingsScreen(
-                    settings,
-                    onBack = { nav.popBackStack() },
-                    onOpenAbout = { nav.navigate("about") { launchSingleTop = true } }
-                )
+            composable("main") {
+                MainPager(home, history, settings, onOpenAbout = { nav.navigate("about") { launchSingleTop = true } })
             }
             composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
+        }
+    }
+}
+
+@Composable
+private fun MainPager(
+    home: HomeViewModel, history: HistoryViewModel, settings: SettingsViewModel, onOpenAbout: () -> Unit
+) {
+    val pagerState = rememberPagerState(initialPage = PAGE_HOME) { 3 }
+    val scope = rememberCoroutineScope()
+    val cs = MaterialTheme.colorScheme
+
+    fun goTo(page: Int) {
+        scope.launch { pagerState.animateScrollToPage(page) }
+    }
+
+    BackHandler(enabled = pagerState.currentPage != PAGE_HOME) { goTo(PAGE_HOME) }
+
+    Column(Modifier.fillMaxSize()) {
+        HorizontalPager(
+            state = pagerState,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            beyondViewportPageCount = 2
+        ) { page ->
+            when (page) {
+                PAGE_SETTINGS -> SettingsScreen(settings, onBack = { goTo(PAGE_HOME) }, onOpenAbout = onOpenAbout)
+                PAGE_HISTORY -> HistoryScreen(history, onBack = { goTo(PAGE_HOME) })
+                else -> HomeScreen(
+                    home,
+                    onOpenHistory = { goTo(PAGE_HISTORY) },
+                    onOpenSettings = { goTo(PAGE_SETTINGS) }
+                )
+            }
+        }
+        // page indicator
+        Row(
+            Modifier.fillMaxWidth().navigationBarsPadding().padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            repeat(3) { i ->
+                val selected = pagerState.currentPage == i
+                val w by animateDpAsState(if (selected) 18.dp else 6.dp, label = "dot")
+                Box(
+                    Modifier.padding(horizontal = 3.dp).height(6.dp).width(w).clip(CircleShape)
+                        .background(if (selected) cs.primary else cs.onSurfaceVariant.copy(alpha = 0.35f))
+                )
+            }
         }
     }
 }
