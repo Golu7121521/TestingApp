@@ -30,35 +30,8 @@ object Servers {
     private fun file(id: String, place: String, operator: String, url: String): TestServer =
         TestServer(id, "$place ($operator)", place, url, "HEAD", listOf(url), null)
 
-    /** Speedtest-mini / Ookla-compatible host: /speedtest/{latency.txt, random*.jpg, upload.php} on port 8080. */
-    private fun ookla(id: String, place: String, operator: String, host: String, port: Int = 8080): TestServer {
-        val base = "http://$host:$port/speedtest"
-        return TestServer(
-            id, "$place ($operator)", place,
-            "$base/latency.txt", "GET",
-            listOf("$base/random4000x4000.jpg", "$base/random3000x3000.jpg", "$base/random2000x2000.jpg", "$base/random1000x1000.jpg"),
-            "$base/upload.php"
-        )
-    }
-
-    /**
-     * LibreSpeed backend: ping = empty.php (GET), download = garbage.php?ckSize=<MB>, upload = empty.php (POST).
-     * The backend folder differs per installation (some use "/backend/"), and that could not be verified, so by
-     * default upload is NOT used ([upload] = false) and uploads fall back to Cloudflare. Set [upload] = true and
-     * [path] (e.g. "/backend") once a server's exact paths are confirmed.
-     */
-    private fun librespeed(
-        id: String, place: String, operator: String, host: String,
-        path: String = "", upload: Boolean = false
-    ): TestServer {
-        val base = "http://$host$path"
-        return TestServer(
-            id, "$place ($operator)", place,
-            "$base/empty.php", "GET",
-            listOf("$base/garbage.php?ckSize=100", "$base/garbage.php?ckSize=50", "$base/garbage.php?ckSize=20"),
-            if (upload) "$base/empty.php" else null
-        )
-    }
+    // Ookla ("speedtest.net") servers and many LibreSpeed servers are NOT plain HTTP file servers, so they
+    // cannot be used by this app. Only hosts that serve a public static test file are listed below.
 
     // ---------------------------------------------------------------------------------------------
     // Servers
@@ -101,43 +74,39 @@ object Servers {
         vultr("blr", "Bangalore", "blr-in-ping.vultr.com"),
         vultr("sgp", "Singapore", "sgp-ping.vultr.com"),
 
-        // Clouvider: Ookla-compatible.
-        ookla("ams-clouvider", "Amsterdam, Netherlands", "Clouvider", "ams.speedtest.clouvider.net"),
-        ookla("atl-clouvider", "Atlanta, United States", "Clouvider", "atl.speedtest.clouvider.net"),
-        ookla("fra-clouvider", "Frankfurt, Germany", "Clouvider", "fra.speedtest.clouvider.net"),
-        ookla("lon-clouvider", "London, England", "Clouvider", "lon.speedtest.clouvider.net"),
-        ookla("lax-clouvider", "Los Angeles, United States (1)", "Clouvider", "la.speedtest.clouvider.net"),
-        ookla("nyc-clouvider", "New York, United States (2)", "Clouvider", "nyc.speedtest.clouvider.net"),
-
-        // Sharktech: Ookla-compatible (host order is speedtest.<city>.sharktech.net).
-        ookla("ams-sharktech", "Amsterdam, Netherlands", "Sharktech", "speedtest.ams.sharktech.net"),
-        ookla("chi-sharktech", "Chicago, United States", "Sharktech", "speedtest.chi.sharktech.net"),
-        ookla("den-sharktech", "Denver, United States", "Sharktech", "speedtest.den.sharktech.net"),
-        ookla("las-sharktech", "Las Vegas, United States", "Sharktech", "speedtest.las.sharktech.net"),
-
-        // SOX Belgrade: Ookla-compatible.
-        ookla("beg-sox", "Belgrade, Serbia", "SOX", "speedtest1.sox.rs"),
-
-        // GARR Roma: Ookla-compatible.
-        ookla("rom-garr", "Roma, Italy", "GARR", "speedtest.garr.it"),
-
-        // FS IT-Systeme Frankfurt: Ookla-compatible.
-        ookla("fra-fs", "Frankfurt, Germany", "FS IT-Systeme GmbH", "speedtest.fs-it.systems"),
-
-        // Hetzner Falkenstein: static 100 MB file over HTTPS (download + ping).
+        // Hetzner: static 100 MB file over HTTPS (download + ping).
         file("fsn-hetzner", "Falkenstein, Germany", "Hetzner", "https://fsn1-speed.hetzner.com/100MB.bin"),
+        file("nbg-hetzner", "Nuremberg, Germany", "Hetzner", "https://nbg1-speed.hetzner.com/100MB.bin"),
+        file("hel-hetzner", "Helsinki, Finland", "Hetzner", "https://hel1-speed.hetzner.com/100MB.bin"),
+        file("ash-hetzner", "Ashburn, United States", "Hetzner", "https://ash-speed.hetzner.com/100MB.bin"),
+        file("hil-hetzner", "Hillsboro, United States", "Hetzner", "https://hil-speed.hetzner.com/100MB.bin"),
+        file("sin-hetzner", "Singapore", "Hetzner", "https://sin-speed.hetzner.com/100MB.bin"),
 
-        // LibreSpeed servers (NOT Ookla). Download/ping only until their upload path is verified. UNVERIFIED paths.
-        librespeed("poz-inea", "Poznan, Poland", "INEA", "speedtest.inea.pl"),
-        librespeed("prg-cesnet", "Prague, Czech Republic", "CESNET", "speedtest.cesnet.cz"),
-        librespeed("prg-turris", "Prague, Czech Republic", "Turris", "librespeed.turris.cz"),
-        librespeed("tyo-a573", "Tokyo, Japan", "A573", "librespeed.a573.net"),
-        // active-servers: "likely LibreSpeed" (UNVERIFIED).
-        librespeed("fra-active", "Frankfurt, Germany", "active-servers", "speedtest.active-servers.com")
+        // Leaseweb: static 100 MB file over HTTPS (download + ping).
+        file("ams-leaseweb", "Amsterdam, Netherlands", "Leaseweb", "https://mirror.nl.leaseweb.net/speedtest/100mb.bin"),
+        file("fra-leaseweb", "Frankfurt, Germany", "Leaseweb", "https://mirror.de.leaseweb.net/speedtest/100mb.bin"),
+        file("wdc-leaseweb", "Washington DC, United States", "Leaseweb", "https://mirror.wdc1.us.leaseweb.net/speedtest/100mb.bin"),
+        file("sfo-leaseweb", "San Francisco, United States", "Leaseweb", "https://mirror.sfo12.us.leaseweb.net/speedtest/100mb.bin"),
+        file("sin-leaseweb", "Singapore", "Leaseweb", "https://mirror.sin1.sg.leaseweb.net/speedtest/100mb.bin"),
 
-        // REMOVED (no verifiable working endpoint):
-        //  - Argalasti, Greece (Cosmote): speedtest.argalasti.cosmote.gr is not a valid Ookla host.
-        //  - Grand Rapids, United States (RackGenius): no public speedtest hostname could be verified.
+        // Linode (Akamai): static 100 MB file over plain HTTP (download + ping).
+        file("bom-linode", "Mumbai, India", "Linode", "http://speedtest.mumbai1.linode.com/100MB-mumbai1.bin"),
+        file("lon-linode", "London, England", "Linode", "http://speedtest.london.linode.com/100MB-london.bin"),
+        file("fra-linode", "Frankfurt, Germany", "Linode", "http://speedtest.frankfurt.linode.com/100MB-frankfurt.bin"),
+        file("atl-linode", "Atlanta, United States", "Linode", "http://speedtest.atlanta.linode.com/100MB-atlanta.bin"),
+        file("nwk-linode", "New York (Newark), United States", "Linode", "http://speedtest.newark.linode.com/100MB-newark.bin"),
+        file("dal-linode", "Dallas, United States", "Linode", "http://speedtest.dallas.linode.com/100MB-dallas.bin"),
+        file("fmt-linode", "Los Angeles area (Fremont), United States", "Linode", "http://speedtest.fremont.linode.com/100MB-fremont.bin"),
+        file("tyo-linode", "Tokyo, Japan", "Linode", "http://speedtest.tokyo2.linode.com/100MB-tokyo2.bin"),
+
+        // DigitalOcean: static 100 MB file over plain HTTP (download + ping).
+        file("blr-do", "Bangalore, India", "DigitalOcean", "http://speedtest-blr1.digitalocean.com/100mb.test"),
+        file("ams-do", "Amsterdam, Netherlands", "DigitalOcean", "http://speedtest-ams3.digitalocean.com/100mb.test"),
+        file("lon-do", "London, England", "DigitalOcean", "http://speedtest-lon1.digitalocean.com/100mb.test"),
+        file("nyc-do", "New York, United States", "DigitalOcean", "http://speedtest-nyc1.digitalocean.com/100mb.test")
+
+        // REMOVED (cannot work in this app): Clouvider, Sharktech, SOX, GARR, FS IT-Systeme (Ookla protocol, not HTTP),
+        // INEA, CESNET, Turris, A573, active-servers (LibreSpeed, paths unverifiable), Cosmote, RackGenius.
     )
 
     fun byId(id: String): TestServer = all.firstOrNull { it.id == id } ?: CLOUDFLARE
