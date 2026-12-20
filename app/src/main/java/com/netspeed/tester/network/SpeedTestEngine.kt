@@ -113,7 +113,7 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             val tpW = if (tpCount == 0) 0f else (1f - pingW) / tpCount
 
             // ---- choose server ----
-            val server: TestServer = if (params.serverId == Servers.AUTO) {
+            val picked: TestServer = if (params.serverId == Servers.AUTO) {
                 onUpdate(TestUpdate(TestPhase.PING, progress = 0f, note = "Finding best server..."))
                 selectBest()
             } else {
@@ -124,12 +124,18 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
                     selectBest()
                 }
             }
+            // M-Lab is a placeholder entry: look up the nearest NDT7 machine now (falls back to Cloudflare).
+            val server: TestServer =
+                if (picked.id == Servers.MLAB_ID) (MLab.resolve() ?: Servers.CLOUDFLARE) else picked
+            val ndt = server.id == Servers.MLAB_ID
+            // NDT7 is designed to saturate the link with a single stream; M-Lab also rate-limits parallel streams.
+            val runParams = if (ndt) params.copy(connections = 1) else params
             val uploadUrl = server.uploadUrl ?: Servers.CLOUDFLARE.uploadUrl!!
             val serverLabel = server.name +
                 if (doUp && server.uploadUrl == null) " (upload via ${Servers.CLOUDFLARE.name})" else ""
             onUpdate(TestUpdate(TestPhase.PING, progress = 0f, serverName = serverLabel))
 
-            val latency = measureLatency(server, params, pingW, onUpdate)
+            val latency = measureLatency(server, runParams, pingW, onUpdate)
             var base = pingW
             val nextAfterPing = if (doDown) TestPhase.DOWNLOAD else if (doUp) TestPhase.UPLOAD else TestPhase.DONE
             onUpdate(TestUpdate(nextAfterPing, progress = base, pingMs = latency.avg, jitterMs = latency.jitter))
@@ -137,8 +143,9 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             var down: Throughput? = null
             var up: Throughput? = null
             if (doDown) {
-                val r = measureThroughput(TestPhase.DOWNLOAD, params, base, tpW, onUpdate) { counter, deadline ->
-                    downloadWorker(server, counter, deadline)
+                val r = measureThroughput(TestPhase.DOWNLOAD, runParams, base, tpW, onUpdate) { counter, deadline ->
+                    if (ndt) MLab.download(server.downloadUrls[0], counter, deadline)
+                    else downloadWorker(server, counter, deadline)
                 }
                 down = r
                 base += tpW
@@ -150,8 +157,9 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
                 )
             }
             if (doUp) {
-                val r = measureThroughput(TestPhase.UPLOAD, params, base, tpW, onUpdate) { counter, deadline ->
-                    uploadWorker(uploadUrl, counter, deadline)
+                val r = measureThroughput(TestPhase.UPLOAD, runParams, base, tpW, onUpdate) { counter, deadline ->
+                    if (ndt) MLab.upload(uploadUrl, counter, deadline)
+                    else uploadWorker(uploadUrl, counter, deadline)
                 }
                 up = r
             }
@@ -181,7 +189,7 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
         val conn = open(server.pingUrl, server.pingMethod, connectMs, readMs)
         val t0 = System.nanoTime()
         val code = conn.responseCode
-        if (code !in 200..299) throw IOException("Server returned HTTP $code")
+        if (code !in 200..299 && server.id != Servers.MLAB_ID) throw IOException("Server returned HTTP $code")
         if (server.pingMethod == "GET") {
             conn.inputStream.use { it.readBytes() }
         } else {
@@ -204,7 +212,7 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
     }
 
     private suspend fun selectBest(): TestServer = coroutineScope {
-        val results = Servers.all.map { s -> async(Dispatchers.IO) { s to probe(s) } }.awaitAll()
+        val results = Servers.all.filter { it.id != Servers.MLAB_ID }.map { s -> async(Dispatchers.IO) { s to probe(s) } }.awaitAll()
         results.filter { it.second != null }.minByOrNull { it.second ?: Double.MAX_VALUE }?.first
             ?: Servers.CLOUDFLARE
     }

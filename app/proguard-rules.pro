@@ -10,3 +10,9 @@
 # Keep stack traces readable enough for crash reports
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# OkHttp (M-Lab WebSocket): optional TLS providers are not bundled
+-dontwarn okhttp3.internal.platform.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
