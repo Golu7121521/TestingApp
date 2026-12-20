@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
@@ -40,14 +41,16 @@ import androidx.navigation.compose.rememberNavController
 import com.netspeed.tester.ui.screens.AboutScreen
 import com.netspeed.tester.ui.screens.HistoryScreen
 import com.netspeed.tester.ui.screens.HomeScreen
+import com.netspeed.tester.ui.screens.IntroScreen
 import com.netspeed.tester.ui.screens.SettingsScreen
 import com.netspeed.tester.ui.viewmodel.HistoryViewModel
 import com.netspeed.tester.ui.viewmodel.HomeViewModel
 import com.netspeed.tester.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
 
-// Swipe order (left → right):  Settings | History | Home
-// From Home, swiping right goes to History, and swiping right again goes to Settings.
+// Page order (left to right):  Settings | History | Home
+// Home is the start page. Swipe RIGHT from Home to open History, swipe right again for Settings.
+// Swipe LEFT to come back to Home.
 private const val PAGE_SETTINGS = 0
 private const val PAGE_HISTORY = 1
 private const val PAGE_HOME = 2
@@ -55,6 +58,7 @@ private const val PAGE_HOME = 2
 @Composable
 fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: SettingsViewModel) {
     val nav = rememberNavController()
+    val appSettings by settings.settings.collectAsStateWithLifecycle()
     val cs = MaterialTheme.colorScheme
     val isDark = cs.background.luminance() < 0.5f
     val topGlow = if (isDark) Color(0xFF0E2257) else Color(0xFFD5E2FF)
@@ -78,7 +82,11 @@ fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: Setti
             )
         }
     ) {
-        NavHost(
+        if (!appSettings.loaded) {
+            // wait for DataStore so the intro doesn't flash for returning users
+        } else if (!appSettings.onboardingDone) {
+            IntroScreen(onFinish = { settings.setOnboardingDone(true) })
+        } else NavHost(
             navController = nav,
             startDestination = "main",
             modifier = Modifier.fillMaxSize(),

@@ -57,7 +57,8 @@ data class HomeUiState(
     val server: String? = null,
     val timestamp: Long? = null,
     val networkType: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val note: String? = null
 )
 
 class HomeViewModel(private val c: AppContainer) : ViewModel() {
@@ -89,7 +90,7 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
             return
         }
         val s = settings.value
-        val params = TestParams(_mode.value, s.durationSec * 1000L, s.connections)
+        val params = TestParams(_mode.value, s.durationSec * 1000L, s.connections, s.serverId)
         _state.value = HomeUiState(status = TestStatus.RUNNING, phase = TestPhase.PING, networkType = net.type)
         job = viewModelScope.launch {
             try {
@@ -102,6 +103,8 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
                             avgBps = u.avgBps,
                             livePeakBps = if (u.phase != st.phase) u.liveBps else maxOf(st.livePeakBps, u.liveBps),
                             progress = u.progress,
+                            note = u.note,
+                            server = u.serverName ?: st.server,
                             pingMs = u.pingMs ?: st.pingMs,
                             jitterMs = u.jitterMs ?: st.jitterMs,
                             downloadBps = u.downloadBps ?: st.downloadBps,
@@ -171,6 +174,8 @@ class SettingsViewModel(private val c: AppContainer) : ViewModel() {
     fun setTheme(m: ThemeMode) { viewModelScope.launch { c.settings.setTheme(m) } }
     fun setDuration(sec: Int) { viewModelScope.launch { c.settings.setDuration(sec) } }
     fun setConnections(n: Int) { viewModelScope.launch { c.settings.setConnections(n) } }
+    fun setServer(id: String) { viewModelScope.launch { c.settings.setServer(id) } }
+    fun setOnboardingDone(v: Boolean) { viewModelScope.launch { c.settings.setOnboardingDone(v) } }
     fun setKeepScreenOn(v: Boolean) { viewModelScope.launch { c.settings.setKeepScreenOn(v) } }
     fun setWarnMobile(v: Boolean) { viewModelScope.launch { c.settings.setWarnMobile(v) } }
     fun setHaptic(v: Boolean) { viewModelScope.launch { c.settings.setHaptic(v) } }

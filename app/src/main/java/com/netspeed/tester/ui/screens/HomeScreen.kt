@@ -69,6 +69,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.netspeed.tester.data.QualityAnalyzer
 import com.netspeed.tester.data.SpeedUnit
 import com.netspeed.tester.network.NetworkState
+import com.netspeed.tester.network.Servers
+import com.netspeed.tester.ui.shareResultCard
 import com.netspeed.tester.network.TestMode
 import com.netspeed.tester.network.TestPhase
 import com.netspeed.tester.ui.components.AppCard
@@ -103,7 +105,7 @@ private fun statusText(s: HomeUiState): String = when (s.status) {
     TestStatus.CANCELLED -> "Test cancelled"
     TestStatus.FAILED -> "Test failed"
     TestStatus.RUNNING -> when (s.phase) {
-        TestPhase.PING, TestPhase.IDLE -> "Measuring Ping..."
+        TestPhase.PING, TestPhase.IDLE -> s.note ?: "Measuring Ping..."
         TestPhase.DOWNLOAD -> "Testing Download Speed..."
         TestPhase.UPLOAD -> "Testing Upload Speed..."
         TestPhase.DONE -> "Finishing..."
@@ -288,7 +290,8 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                             )
                         } else {
                             Text(
-                                "${settings.durationSec}s per phase · ${settings.connections} connections",
+                                "${settings.durationSec}s per phase · ${settings.connections} connections · " +
+                                    (if (settings.serverId == Servers.AUTO) "Auto server" else Servers.byId(settings.serverId).name),
                                 style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant
                             )
                         }
@@ -389,13 +392,7 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                         Row(
                             Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(26.dp))
                                 .background(cs.surface.copy(alpha = 0.85f))
-                                .clickable {
-                                    val i = Intent(Intent.ACTION_SEND).apply {
-                                        type = "text/plain"
-                                        putExtra(Intent.EXTRA_TEXT, shareText(state, unit))
-                                    }
-                                    context.startActivity(Intent.createChooser(i, "Share result"))
-                                },
+                                .clickable { shareResultCard(context, state, unit, quality) },
                             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Rounded.Share, null, tint = cs.primary)

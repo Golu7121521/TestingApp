@@ -39,33 +39,6 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Prepare signing keystore
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          SECRET_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          SECRET_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-        run: |
-          KS="$RUNNER_TEMP/netspeed.jks"
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$KS"
-            PASS="$SECRET_STORE_PASSWORD"
-            ALIAS="$SECRET_KEY_ALIAS"
-          else
-            PASS="ci-$(openssl rand -hex 12)"
-            ALIAS="netspeed"
-            keytool -genkeypair -keystore "$KS" -storetype PKCS12 -alias "$ALIAS" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$PASS" -keypass "$PASS" \
-              -dname "CN=NetSpeed, O=NetSpeed, C=US"
-          fi
-          echo "::add-mask::$PASS"
-          {
-            echo "KEYSTORE_PATH=$KS"
-            echo "KEYSTORE_PASSWORD=$PASS"
-            echo "KEY_ALIAS=$ALIAS"
-            echo "KEY_PASSWORD=$PASS"
-          } >> "$GITHUB_ENV"
-
       - name: Build release APK (arm64-v8a)
         run: gradle :app:assembleRelease --no-daemon --stacktrace
 

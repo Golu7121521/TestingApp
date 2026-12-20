@@ -23,19 +23,29 @@ android {
 
     signingConfigs {
         create("release") {
-            val ks = System.getenv("KEYSTORE_PATH")
-            if (ks != null) {
-                storeFile = file(ks)
+            // Fixed signing key kept in the (private) repo so every build is signed with the same key
+            // and new APKs install as updates. Environment variables can override it.
+            val envKs = System.getenv("KEYSTORE_PATH")
+            if (envKs != null) {
+                storeFile = file(envKs)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
+            } else {
+                storeFile = rootProject.file("keystore/netspeed.jks")
+                storePassword = "NetSpeed@2026"
+                keyAlias = "netspeed"
+                keyPassword = "NetSpeed@2026"
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // R8 shrinks code + unused resources (drops most of material-icons-extended) -> much smaller APK
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -52,8 +62,26 @@ android {
     }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.14" }
 
+    // Don't embed Google's dependency-metadata blob in the APK
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
     packaging {
-        resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" }
+        resources {
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.version",
+                "/META-INF/LICENSE*",
+                "/META-INF/NOTICE*",
+                "/META-INF/DEPENDENCIES",
+                "/META-INF/INDEX.LIST",
+                "/kotlin/**",
+                "/DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json"
+            )
+        }
     }
 }
 

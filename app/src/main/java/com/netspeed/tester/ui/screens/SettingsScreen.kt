@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.netspeed.tester.BuildConfig
 import com.netspeed.tester.data.SpeedUnit
+import com.netspeed.tester.network.Servers
 import com.netspeed.tester.data.ThemeMode
 import com.netspeed.tester.ui.Legal
 import com.netspeed.tester.ui.components.AppCard
@@ -109,6 +110,22 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenAbout: () ->
             }
 
             AppCard {
+                SectionTitle("Test server")
+                OptionTile(
+                    "Auto (best server)", "Picks the lowest-latency server before each test",
+                    settings.serverId == Servers.AUTO, Modifier.fillMaxWidth()
+                ) { vm.setServer(Servers.AUTO) }
+                Servers.all.forEach { sv ->
+                    Spacer(Modifier.height(8.dp))
+                    OptionTile(
+                        sv.name,
+                        sv.location + if (sv.uploadUrl == null) " · download & ping (upload via Cloudflare)" else " · download, upload & ping",
+                        settings.serverId == sv.id, Modifier.fillMaxWidth()
+                    ) { vm.setServer(sv.id) }
+                }
+            }
+
+            AppCard {
                 SectionTitle("Speed unit")
                 SpeedUnit.entries.chunked(2).forEach { pair ->
                     Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,6 +161,7 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenAbout: () ->
                 SectionTitle("Other")
                 ActionRow(Icons.Rounded.DeleteSweep, "Clear Test History", null) { confirmClear = true }
                 ActionRow(Icons.Rounded.Info, "About Application", "NetSpeed", onOpenAbout)
+                ActionRow(Icons.Rounded.Info, "Replay intro", null) { vm.setOnboardingDone(false) }
                 ActionRow(Icons.Rounded.Info, "App Version", BuildConfig.VERSION_NAME, null)
                 ActionRow(Icons.Rounded.PrivacyTip, "Privacy Policy", null) { showPrivacy = true }
                 ActionRow(Icons.Rounded.Code, "Open Source Licenses", null) { showLicenses = true }

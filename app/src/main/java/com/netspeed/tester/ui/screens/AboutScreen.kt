@@ -60,8 +60,8 @@ fun AboutScreen(onBack: () -> Unit) {
             Text("Version ${BuildConfig.VERSION_NAME}", color = cs.onSurfaceVariant)
             Text(Legal.DESCRIPTION, textAlign = TextAlign.Center)
             AppCard {
-                InfoRow("Developer", "Your Name (placeholder)")
-                InfoRow("Contact", "contact@example.com")
+                InfoRow("Developer", "Gaurav K.V")
+                InfoRow("Contact", "gkvgolu7121521@gmail.com")
                 InfoRow("Package", "com.netspeed.tester")
             }
             OutlinedButton(onClick = { showPrivacy = true }, modifier = Modifier.fillMaxWidth()) { Text("Privacy Policy") }

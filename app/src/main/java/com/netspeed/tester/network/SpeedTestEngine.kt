@@ -2,6 +2,8 @@ package com.netspeed.tester.network
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -23,18 +25,14 @@ import javax.net.ssl.SSLException
 import kotlin.math.abs
 import kotlin.random.Random
 
-/** Configurable endpoints and fixed parameters. Defaults use Cloudflare's public speed test endpoints. */
+/** Fixed engine parameters. Server endpoints live in [Servers]. */
 data class TestConfig(
-    val serverName: String = "Cloudflare (HTTP)",
-    val downloadBaseUrl: String = "https://speed.cloudflare.com/__down?bytes=",
-    val downloadSizes: List<Int> = listOf(25_000_000, 10_000_000, 1_000_000),
-    val uploadUrl: String = "https://speed.cloudflare.com/__up",
-    val pingUrl: String = "https://speed.cloudflare.com/__down?bytes=0",
     val pingCount: Int = 10,
     val uploadSizes: List<Int> = listOf(8 * 1024 * 1024, 4 * 1024 * 1024, 1024 * 1024),
     val warmupMs: Long = 1_500,
     val connectTimeoutMs: Int = 8_000,
-    val readTimeoutMs: Int = 8_000
+    val readTimeoutMs: Int = 8_000,
+    val probeTimeoutMs: Int = 3_000
 )
 
 enum class TestMode(val label: String) {
@@ -45,7 +43,8 @@ enum class TestMode(val label: String) {
 data class TestParams(
     val mode: TestMode = TestMode.FULL,
     val durationMs: Long = 10_000,
-    val connections: Int = 4
+    val connections: Int = 4,
+    val serverId: String = Servers.AUTO
 )
 
 enum class TestPhase { IDLE, PING, DOWNLOAD, UPLOAD, DONE }
@@ -55,6 +54,8 @@ data class TestUpdate(
     val liveBps: Double = 0.0,
     val avgBps: Double = 0.0,
     val progress: Float = 0f,
+    val note: String? = null,
+    val serverName: String? = null,
     val pingMs: Double? = null,
     val jitterMs: Double? = null,
     val downloadBps: Double? = null,
@@ -90,20 +91,20 @@ fun describeError(e: Throwable): String = when (e) {
 /**
  * Real HTTP-based speed test. Throughput is computed from bytes actually transferred.
  * The reported speed is the AVERAGE over the measured window (after warm-up); peak is also tracked.
- * "Ping" is HTTP request latency (time to receive a tiny response), not ICMP.
+ * "Ping" is HTTP request latency (time to receive response headers/body), not ICMP.
  */
 class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
 
     private data class Latency(val avg: Double, val jitter: Double, val location: String?)
     private data class Throughput(val avg: Double, val peak: Double, val bytes: Long)
 
-    private val downloadSizeIdx = AtomicInteger(0)
+    private val downloadIdx = AtomicInteger(0)
     private val uploadSizeIdx = AtomicInteger(0)
 
     suspend fun run(params: TestParams, onUpdate: (TestUpdate) -> Unit): SpeedTestResult =
         withContext(Dispatchers.IO) {
             val started = System.nanoTime()
-            downloadSizeIdx.set(0)
+            downloadIdx.set(0)
             uploadSizeIdx.set(0)
             val doDown = params.mode == TestMode.FULL || params.mode == TestMode.DOWNLOAD
             val doUp = params.mode == TestMode.FULL || params.mode == TestMode.UPLOAD
@@ -111,8 +112,19 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             val pingW = if (tpCount == 0) 1f else 0.1f
             val tpW = if (tpCount == 0) 0f else (1f - pingW) / tpCount
 
-            onUpdate(TestUpdate(TestPhase.PING, progress = 0f))
-            val latency = measureLatency(params, pingW, onUpdate)
+            // ---- choose server ----
+            val server: TestServer = if (params.serverId == Servers.AUTO) {
+                onUpdate(TestUpdate(TestPhase.PING, progress = 0f, note = "Finding best server..."))
+                selectBest()
+            } else {
+                Servers.byId(params.serverId)
+            }
+            val uploadUrl = server.uploadUrl ?: Servers.CLOUDFLARE.uploadUrl!!
+            val serverLabel = server.name +
+                if (doUp && server.uploadUrl == null) " (upload via ${Servers.CLOUDFLARE.name})" else ""
+            onUpdate(TestUpdate(TestPhase.PING, progress = 0f, serverName = serverLabel))
+
+            val latency = measureLatency(server, params, pingW, onUpdate)
             var base = pingW
             val nextAfterPing = if (doDown) TestPhase.DOWNLOAD else if (doUp) TestPhase.UPLOAD else TestPhase.DONE
             onUpdate(TestUpdate(nextAfterPing, progress = base, pingMs = latency.avg, jitterMs = latency.jitter))
@@ -121,7 +133,7 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             var up: Throughput? = null
             if (doDown) {
                 val r = measureThroughput(TestPhase.DOWNLOAD, params, base, tpW, onUpdate) { counter, deadline ->
-                    downloadWorker(counter, deadline)
+                    downloadWorker(server, counter, deadline)
                 }
                 down = r
                 base += tpW
@@ -134,31 +146,67 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             }
             if (doUp) {
                 val r = measureThroughput(TestPhase.UPLOAD, params, base, tpW, onUpdate) { counter, deadline ->
-                    uploadWorker(counter, deadline)
+                    uploadWorker(uploadUrl, counter, deadline)
                 }
                 up = r
             }
             onUpdate(TestUpdate(TestPhase.DONE, progress = 1f, uploadBps = up?.avg, uploadPeakBps = up?.peak))
 
-            val server = config.serverName + (latency.location?.let { " · $it" } ?: "")
+            val label = serverLabel + (latency.location?.let { " · $it" } ?: "")
             SpeedTestResult(
                 downloadBps = down?.avg, downloadPeakBps = down?.peak,
                 uploadBps = up?.avg, uploadPeakBps = up?.peak,
                 pingMs = latency.avg, jitterMs = latency.jitter,
                 downloadBytes = down?.bytes ?: 0L, uploadBytes = up?.bytes ?: 0L,
-                durationMs = (System.nanoTime() - started) / 1_000_000, serverName = server
+                durationMs = (System.nanoTime() - started) / 1_000_000, serverName = label
             )
         }
 
-    private fun open(url: String): HttpURLConnection =
+    private fun open(url: String, method: String = "GET", connectMs: Int = config.connectTimeoutMs, readMs: Int = config.readTimeoutMs): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = config.connectTimeoutMs
-            readTimeout = config.readTimeoutMs
+            requestMethod = method
+            connectTimeout = connectMs
+            readTimeout = readMs
             useCaches = false
             setRequestProperty("Cache-Control", "no-cache")
         }
 
-    private suspend fun measureLatency(params: TestParams, pingW: Float, onUpdate: (TestUpdate) -> Unit): Latency {
+    /** One timed request to the server's ping URL. Returns milliseconds. */
+    private fun timedPing(server: TestServer, connectMs: Int, readMs: Int, onHeaders: (HttpURLConnection) -> Unit = {}): Double {
+        val conn = open(server.pingUrl, server.pingMethod, connectMs, readMs)
+        val t0 = System.nanoTime()
+        val code = conn.responseCode
+        if (code !in 200..299) throw IOException("Server returned HTTP $code")
+        if (server.pingMethod == "GET") {
+            conn.inputStream.use { it.readBytes() }
+        } else {
+            try { conn.inputStream.close() } catch (_: IOException) {}
+        }
+        val ms = (System.nanoTime() - t0) / 1_000_000.0
+        onHeaders(conn)
+        return ms
+    }
+
+    /** Probe a server: 3 requests, use the faster of the last two (connection already warm). Null = unreachable. */
+    private fun probe(server: TestServer): Double? = try {
+        val t = config.probeTimeoutMs
+        timedPing(server, t, t)
+        val a = timedPing(server, t, t)
+        val b = timedPing(server, t, t)
+        minOf(a, b)
+    } catch (e: IOException) {
+        null
+    }
+
+    private suspend fun selectBest(): TestServer = coroutineScope {
+        val results = Servers.all.map { s -> async(Dispatchers.IO) { s to probe(s) } }.awaitAll()
+        results.filter { it.second != null }.minByOrNull { it.second ?: Double.MAX_VALUE }?.first
+            ?: Servers.CLOUDFLARE
+    }
+
+    private suspend fun measureLatency(
+        server: TestServer, params: TestParams, pingW: Float, onUpdate: (TestUpdate) -> Unit
+    ): Latency {
         // In Ping-only mode the test runs for the selected duration; otherwise a quick fixed-count probe.
         val timed = params.mode == TestMode.PING
         val durationNs = params.durationMs * 1_000_000L
@@ -173,17 +221,12 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
             val elapsed = System.nanoTime() - startNs
             if (i > 0 && (if (timed) elapsed >= durationNs else i > config.pingCount)) break
             try {
-                val conn = open(config.pingUrl)
-                val t0 = System.nanoTime()
-                val code = conn.responseCode
-                if (code !in 200..299) throw IOException("Server returned HTTP $code")
-                conn.inputStream.use { it.readBytes() }
-                val ms = (System.nanoTime() - t0) / 1_000_000.0
-                if (i == 0) {
-                    location = conn.getHeaderField("cf-ray")?.substringAfterLast('-')?.takeIf { it.length in 2..4 }
-                } else {
-                    samples.add(ms)
+                val ms = timedPing(server, config.connectTimeoutMs, config.readTimeoutMs) { conn ->
+                    if (i == 0) {
+                        location = conn.getHeaderField("cf-ray")?.substringAfterLast('-')?.takeIf { it.length in 2..4 }
+                    }
                 }
+                if (i > 0) samples.add(ms)
             } catch (e: IOException) {
                 lastError = e
                 failures++
@@ -293,16 +336,16 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
         Throughput(avg, maxOf(peak, avg), total)
     }
 
-    private suspend fun downloadWorker(counter: AtomicLong, deadlineNs: Long) {
+    private suspend fun downloadWorker(server: TestServer, counter: AtomicLong, deadlineNs: Long) {
         val buf = ByteArray(128 * 1024)
-        val sizes = config.downloadSizes
+        val urls = server.downloadUrls
         while (currentCoroutineContext().isActive && System.nanoTime() < deadlineNs) {
-            val idx = downloadSizeIdx.get().coerceAtMost(sizes.lastIndex)
-            val conn = open(config.downloadBaseUrl + sizes[idx])
+            val idx = downloadIdx.get().coerceAtMost(urls.lastIndex)
+            val conn = open(urls[idx])
             try {
                 val code = conn.responseCode
-                if (code in SIZE_REJECTED && idx < sizes.lastIndex) {
-                    downloadSizeIdx.compareAndSet(idx, idx + 1) // server refused this size, use a smaller one
+                if (code in SIZE_REJECTED && idx < urls.lastIndex) {
+                    downloadIdx.compareAndSet(idx, idx + 1) // server refused this file, use a smaller one
                     continue
                 }
                 if (code !in 200..299) throw IOException("Server returned HTTP $code")
@@ -321,14 +364,13 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
         }
     }
 
-    private suspend fun uploadWorker(counter: AtomicLong, deadlineNs: Long) {
+    private suspend fun uploadWorker(uploadUrl: String, counter: AtomicLong, deadlineNs: Long) {
         val chunk = ByteArray(128 * 1024).also { Random.nextBytes(it) }
         val sizes = config.uploadSizes
         while (currentCoroutineContext().isActive && System.nanoTime() < deadlineNs) {
             val idx = uploadSizeIdx.get().coerceAtMost(sizes.lastIndex)
             val total = sizes[idx].toLong()
-            val conn = open(config.uploadUrl).apply {
-                requestMethod = "POST"
+            val conn = open(uploadUrl, "POST").apply {
                 doOutput = true
                 setFixedLengthStreamingMode(total)
                 setRequestProperty("Content-Type", "application/octet-stream")
@@ -371,4 +413,4 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
     }
 }
 
-private val SIZE_REJECTED = setOf(400, 403, 413)
+private val SIZE_REJECTED = setOf(400, 403, 404, 413)
