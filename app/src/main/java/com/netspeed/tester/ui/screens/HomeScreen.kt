@@ -419,10 +419,12 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                         )
                         InfoRow("Connection status", if (net.connected) "Connected" else "Disconnected")
                         InfoRow("Metered connection", if (net.connected) (if (net.metered) "Yes" else "No") else "—")
-                        if (net.downBps != null && net.upBps != null) {
+                        val linkDown = net.downBps
+                        val linkUp = net.upBps
+                        if (linkDown != null && linkUp != null) {
                             InfoRow(
                                 "Link estimate (Android)",
-                                "↓ ${unit.format(net.downBps)} / ↑ ${unit.format(net.upBps)} ${unit.label}"
+                                "↓ ${unit.format(linkDown)} / ↑ ${unit.format(linkUp)} ${unit.label}"
                             )
                         }
                         InfoRow(

@@ -2,6 +2,7 @@ package com.netspeed.tester.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -94,6 +95,7 @@ fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: Setti
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MainPager(
     home: HomeViewModel, history: HistoryViewModel, settings: SettingsViewModel, onOpenAbout: () -> Unit
@@ -112,7 +114,7 @@ private fun MainPager(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.weight(1f).fillMaxWidth(),
-            beyondViewportPageCount = 2
+            beyondBoundsPageCount = 2
         ) { page ->
             when (page) {
                 PAGE_SETTINGS -> SettingsScreen(settings, onBack = { goTo(PAGE_HOME) }, onOpenAbout = onOpenAbout)
