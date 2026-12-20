@@ -117,7 +117,12 @@ class SpeedTestEngine(private val config: TestConfig = TestConfig()) {
                 onUpdate(TestUpdate(TestPhase.PING, progress = 0f, note = "Finding best server..."))
                 selectBest()
             } else {
-                Servers.byId(params.serverId)
+                val chosen = Servers.byId(params.serverId)
+                onUpdate(TestUpdate(TestPhase.PING, progress = 0f, note = "Checking ${chosen.name}..."))
+                if (probe(chosen) != null) chosen else {
+                    onUpdate(TestUpdate(TestPhase.PING, progress = 0f, note = "Server unreachable, finding best server..."))
+                    selectBest()
+                }
             }
             val uploadUrl = server.uploadUrl ?: Servers.CLOUDFLARE.uploadUrl!!
             val serverLabel = server.name +

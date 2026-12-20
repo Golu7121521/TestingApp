@@ -48,12 +48,12 @@ import com.netspeed.tester.ui.viewmodel.HomeViewModel
 import com.netspeed.tester.ui.viewmodel.SettingsViewModel
 import kotlinx.coroutines.launch
 
-// Page order (left to right):  Settings | History | Home
-// Home is the start page. Swipe RIGHT from Home to open History, swipe right again for Settings.
-// Swipe LEFT to come back to Home.
-private const val PAGE_SETTINGS = 0
+// Page order (left to right):  Home | History | Settings
+// Home is the start page; History and Settings sit on its right side.
+// Swipe from the right edge towards the left to open History, again for Settings. Swipe back to return.
+private const val PAGE_HOME = 0
 private const val PAGE_HISTORY = 1
-private const val PAGE_HOME = 2
+private const val PAGE_SETTINGS = 2
 
 @Composable
 fun NetSpeedRoot(home: HomeViewModel, history: HistoryViewModel, settings: SettingsViewModel) {

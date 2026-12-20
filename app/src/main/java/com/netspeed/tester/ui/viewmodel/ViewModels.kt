@@ -74,6 +74,11 @@ class HomeViewModel(private val c: AppContainer) : ViewModel() {
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
     private var job: Job? = null
 
+    fun setServer(id: String) {
+        if (job?.isActive == true) return
+        viewModelScope.launch { c.settings.setServer(id) }
+    }
+
     fun setMode(m: TestMode) {
         if (job?.isActive == true) return
         _mode.value = m

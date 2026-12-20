@@ -65,7 +65,7 @@ fun IntroScreen(onFinish: () -> Unit) {
         ),
         IntroPage(
             Icons.Rounded.History, "Swipe to explore",
-            "On the home screen, swipe right to open History, and swipe right again for Settings. Swipe left to come back."
+            "History and Settings sit on the right side of Home. Swipe towards the left to open them, and swipe back to return."
         )
     )
     val state = rememberPagerState { pages.size }

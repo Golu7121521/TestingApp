@@ -82,6 +82,7 @@ import com.netspeed.tester.ui.components.LiveDot
 import com.netspeed.tester.ui.components.PhaseStepper
 import com.netspeed.tester.ui.components.Pill
 import com.netspeed.tester.ui.components.QualityCard
+import com.netspeed.tester.ui.components.ServerDropdown
 import com.netspeed.tester.ui.components.SegmentedControl
 import com.netspeed.tester.ui.components.SpeedGraph
 import com.netspeed.tester.ui.components.Speedometer
@@ -242,6 +243,11 @@ fun HomeScreen(vm: HomeViewModel, onOpenHistory: () -> Unit, onOpenSettings: () 
                         selected = mode.ordinal,
                         onSelect = { vm.setMode(TestMode.entries[it]) },
                         enabled = !running
+                    )
+
+                    ServerDropdown(
+                        selectedId = settings.serverId, onSelect = { vm.setServer(it) },
+                        modifier = Modifier.fillMaxWidth(), enabled = !running
                     )
 
                     // Gauge takes all remaining height and shrinks to fit

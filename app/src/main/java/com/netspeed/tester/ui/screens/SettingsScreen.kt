@@ -48,6 +48,7 @@ import com.netspeed.tester.ui.components.AppCard
 import com.netspeed.tester.ui.components.IconBubble
 import com.netspeed.tester.ui.components.OptionTile
 import com.netspeed.tester.ui.components.ScreenHeader
+import com.netspeed.tester.ui.components.ServerDropdown
 import com.netspeed.tester.ui.components.SegmentedControl
 import com.netspeed.tester.ui.components.TextDialog
 import com.netspeed.tester.ui.components.ToggleRow
@@ -111,18 +112,12 @@ fun SettingsScreen(vm: SettingsViewModel, onBack: () -> Unit, onOpenAbout: () ->
 
             AppCard {
                 SectionTitle("Test server")
-                OptionTile(
-                    "Auto (best server)", "Picks the lowest-latency server before each test",
-                    settings.serverId == Servers.AUTO, Modifier.fillMaxWidth()
-                ) { vm.setServer(Servers.AUTO) }
-                Servers.all.forEach { sv ->
-                    Spacer(Modifier.height(8.dp))
-                    OptionTile(
-                        sv.name,
-                        sv.location + if (sv.uploadUrl == null) " · download & ping (upload via Cloudflare)" else " · download, upload & ping",
-                        settings.serverId == sv.id, Modifier.fillMaxWidth()
-                    ) { vm.setServer(sv.id) }
-                }
+                ServerDropdown(settings.serverId, onSelect = { vm.setServer(it) }, modifier = Modifier.fillMaxWidth())
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Automatic picks the lowest-latency reachable server before each test.",
+                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant
+                )
             }
 
             AppCard {
