@@ -47,7 +47,7 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p release-out
-          cp app/build/outputs/apk/release/app-release.apk release-out/GeminiChat-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-release.apk release-out/GeminiWebApp-arm64-v8a.apk
 
       - name: Publish APK to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -55,7 +55,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tag_name: build-${{ github.run_number }}
-          name: Gemini Chat build ${{ github.run_number }}
+          name: Gemini WebApp build ${{ github.run_number }}
           body: Automatic build from commit ${{ github.sha }} (arm64-v8a only).
-          files: release-out/GeminiChat-arm64-v8a.apk
+          files: release-out/GeminiWebApp-arm64-v8a.apk
           make_latest: true

@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GeminiChat"
+rootProject.name = "GeminiWebApp"
 include(":app")
