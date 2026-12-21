@@ -1,11 +1,3 @@
-<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_indigo_700">#FF3F4FC4</color>
-    <color name="brand_indigo_900">#FF1A2370</color>
-    <color name="brand_teal_700">#FF1F7A70</color>
-    <color name="paper">#FFFBFAF7</color>
-    <color name="ink">#FF1C1B1F</color>
-    <color name="splash_background">#FFFBFAF7</color>
-    <color name="splash_background_dark">#FF121216</color>
-    <color name="ic_launcher_background">#FF3F4FC4</color>
+    <color name="ic_launcher_background">#1A73E8</color>
 </resources>
