@@ -29,9 +29,23 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf app gradle build.gradle settings.gradle gradlew gradlew.bat
-          mkdir -p .gradle-init app/src/main/java/com/example/moviebox app/src/main/res/layout app/src/main/res/values
+          mkdir -p app/src/main/java/com/example/moviebox app/src/main/res/layout app/src/main/res/values
 
           cat <<'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
           rootProject.name = "MovieBoxTest"
           include(":app")
           EOF
@@ -561,7 +575,7 @@ jobs:
           }
           EOF
 
-          gradle wrapper --gradle-version 8.7 --distribution-type all
+          gradle wrapper --gradle-version 8.9 --distribution-type all
           chmod +x gradlew
 
       - name: Build arm64-v8a APK
