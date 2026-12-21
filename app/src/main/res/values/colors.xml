@@ -1,3 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1A73E8</color>
+    <color name="brand_primary">#2F5D50</color>
+    <color name="brand_primary_dark">#1F3F36</color>
+    <color name="brand_secondary">#C97B63</color>
+    <color name="brand_surface_light">#F7F5F0</color>
+    <color name="brand_surface_dark">#121514</color>
+    <color name="note_default">#FFFFFF</color>
+    <color name="note_sage">#E7F0EB</color>
+    <color name="note_sand">#F6EFE2</color>
+    <color name="note_blush">#F7E6E4</color>
+    <color name="note_sky">#E5EFF6</color>
+    <color name="note_lavender">#EFEAF6</color>
+    <color name="status_overdue">#BA1A1A</color>
+    <color name="status_completed">#2E7D32</color>
 </resources>
