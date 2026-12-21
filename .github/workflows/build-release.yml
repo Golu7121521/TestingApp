@@ -78,7 +78,7 @@ jobs:
                   minSdk 24
                   targetSdk 34
                   versionCode 1
-                  versionName "1.0.${GITHUB_RUN_NUMBER}"
+                  versionName "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
                   buildConfigField "String", "TMDB_API_KEY", "\"bda15b72d8122a53b19ef34ab5f04523\""
 
