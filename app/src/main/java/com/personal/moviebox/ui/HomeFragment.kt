@@ -69,9 +69,7 @@ class HomeFragment : Fragment() {
         val message = if (currentAddons.isEmpty()) {
             "Paste any Stremio-compatible stream addon manifest.json URL to enable live movie streams."
         } else {
-            "Installed Addons (${currentAddons.size}):
-" + currentAddons.joinToString("
-")
+            "Installed Addons (${currentAddons.size}):\n" + currentAddons.joinToString("\n")
         }
 
         AlertDialog.Builder(requireContext())

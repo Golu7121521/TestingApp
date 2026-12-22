@@ -127,8 +127,7 @@ class MovieDetailActivity : AppCompatActivity() {
                 return@launch
             }
 
-            val labels = streams.map { "${it.name}
-${it.title}" }.toTypedArray()
+            val labels = streams.map { "${it.name}\n${it.title}" }.toTypedArray()
             AlertDialog.Builder(this@MovieDetailActivity)
                 .setTitle(if (forDownload) "Select Stream to Download" else "Select Stream to Play")
                 .setItems(labels) { _, which ->
