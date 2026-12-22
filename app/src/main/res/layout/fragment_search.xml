@@ -11,11 +11,19 @@
         android:layout_width="match_parent"
         android:layout_height="48dp"
         android:background="@color/surface_dark"
-        android:hint="Search movies by title, genre, year..."
+        android:hint="Search TMDB movies..."
         android:paddingHorizontal="16dp"
         android:textColor="@color/text_primary"
         android:textColorHint="@color/text_secondary"
         android:singleLine="true" />
+
+    <ProgressBar
+        android:id="@+id/progressSearch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginTop="16dp"
+        android:visibility="gone" />
 
     <TextView
         android:id="@+id/tvEmptySearch"

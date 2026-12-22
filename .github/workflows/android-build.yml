@@ -34,15 +34,16 @@ jobs:
       - name: Prepare Release APK
         run: |
           mkdir -p release_output
-          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk release_output/MovieBox-arm64-v8a.apk
+          cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk release_output/MovieBox-TMDB-arm64-v8a.apk
 
       - name: Upload APK to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: MovieBox v1.0.${{ github.run_number }} (ARM64)
+          name: MovieBox TMDB v1.0.${{ github.run_number }} (ARM64)
           body: |
             Automatic build triggered on push.
             - Architecture: **arm64-v8a** only
+            - Powered by TMDB API + Streaming Catalogs
             - Commit: `${{ github.sha }}`
-          files: release_output/MovieBox-arm64-v8a.apk
+          files: release_output/MovieBox-TMDB-arm64-v8a.apk

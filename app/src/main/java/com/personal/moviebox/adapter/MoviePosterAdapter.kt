@@ -31,6 +31,7 @@ class MoviePosterAdapter(
         Glide.with(holder.itemView.context)
             .load(movie.posterUrl)
             .placeholder(R.drawable.ic_placeholder)
+            .error(R.drawable.ic_placeholder)
             .centerCrop()
             .into(holder.binding.ivPoster)
 

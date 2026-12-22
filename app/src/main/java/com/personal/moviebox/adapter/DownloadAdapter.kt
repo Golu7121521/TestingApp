@@ -27,7 +27,7 @@ class DownloadAdapter(
     override fun onBindViewHolder(holder: DownloadViewHolder, position: Int) {
         val movie = movies[position]
         holder.binding.tvDownloadTitle.text = movie.title
-        holder.binding.tvDownloadSubtitle.text = "${movie.genre} • Saved in Movies/MovieBox"
+        holder.binding.tvDownloadSubtitle.text = "${movie.year} • Saved in Downloads/MovieBox"
 
         Glide.with(holder.itemView.context)
             .load(movie.posterUrl)

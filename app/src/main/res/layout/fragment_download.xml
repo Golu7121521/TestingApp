@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="40dp"
         android:gravity="center"
-        android:text="No downloads yet. Open any movie and tap Download Full Movie."
+        android:text="No downloads yet. Open any movie and tap Download."
         android:textColor="@color/text_secondary"
         android:visibility="gone" />
 
