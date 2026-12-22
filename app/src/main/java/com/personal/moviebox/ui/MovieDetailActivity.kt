@@ -239,16 +239,12 @@ class MovieDetailActivity : AppCompatActivity() {
             dialog.dismiss()
 
             if (chosen.isP2p && chosen.magnetUrl.isNotEmpty()) {
-                try {
-                    val magnetIntent = Intent(Intent.ACTION_VIEW, Uri.parse(chosen.magnetUrl))
-                    startActivity(magnetIntent)
-                } catch (_: Exception) {
-                    Toast.makeText(
-                        this,
-                        "No P2P/Torrent player installed on device to open magnet link.",
-                        Toast.LENGTH_LONG
-                    ).show()
+                val intent = Intent(this, PlayerActivity::class.java).apply {
+                    putExtra(PlayerActivity.EXTRA_TITLE, "${movie.title} (${chosen.quality} • P2P)")
+                    putExtra(PlayerActivity.EXTRA_MAGNET_URL, chosen.magnetUrl)
+                    putExtra(PlayerActivity.EXTRA_HEADERS, chosen.headers)
                 }
+                startActivity(intent)
             } else if (forDownload) {
                 DownloadTracker.startDownload(this, movie, chosen.url, chosen.headers)
                 Toast.makeText(this, "Downloading ${movie.title} (${chosen.quality})...", Toast.LENGTH_LONG).show()

@@ -9,10 +9,10 @@ android {
 
     defaultConfig {
         applicationId = "com.personal.moviebox"
-        minSdk = 24
+        minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "3.0"
+        versionCode = 6
+        versionName = "6.0"
     }
 
     splits {
@@ -46,9 +46,22 @@ android {
     buildFeatures {
         viewBinding = true
     }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
+    // Native P2P Torrent Engine (libnuvio_engine.so) & QuickJS (libquickjs.so)
+    implementation(files("libs/lib-nuvio-engine-android-0.1.6.aar"))
+    implementation(files("libs/quickjs-kt.jar"))
+
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("com.google.android.material:material:1.11.0")
@@ -58,8 +71,15 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
     implementation("com.github.bumptech.glide:glide:4.16.0")
 
-    // Media3 ExoPlayer (for HLS .m3u8 & MP4 streaming)
-    implementation("androidx.media3:media3-exoplayer:1.2.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.2.1")
-    implementation("androidx.media3:media3-ui:1.2.1")
+    // Media3 ExoPlayer 1.5.0 + Jellyfin FFmpeg Decoder (provides libffmpegJNI.so for AC3/EAC3/DTS/TrueHD audio!)
+    implementation("androidx.media3:media3-exoplayer:1.5.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
+    implementation("androidx.media3:media3-ui:1.5.0")
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+}
+
+// Allow AAR metadata from newer compileSdk versions if needed
+tasks.matching { it.name.contains("AarMetadata") }.configureEach {
+    enabled = false
 }
