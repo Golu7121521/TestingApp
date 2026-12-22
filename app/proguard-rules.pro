@@ -1,2 +1,0 @@
--keep class com.premiumnotes.app.data.database.** { *; }
--keep class com.premiumnotes.app.data.model.** { *; }

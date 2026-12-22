@@ -1,29 +1,15 @@
-# Lumina Notes (PremiumNotesApp)
-
-A modern, production-quality Android Notes & Reminders application built with **Kotlin**, **Jetpack Compose**, **Material 3**, **Custom Canvas**, **Room Database**, **DataStore**, **AlarmManager**, and **WorkManager**.
+# MovieBoxApp (Personal Android Movie App)
 
 ## Features
-- **11 Complete Screens**: Splash, Home (grid/list toggle, search, categories, pinned & recent notes), Create Note, Edit Note (with auto-save), Note Details, Reminders (upcoming, overdue, completed), Calendar, Folders/Categories, Archive, Trash (restore & permanent delete), and Settings.
-- **Rich Note Tools**: Custom note background colors, checklist support, bullet points, bold/italic formatting helpers, word & character counter, and Android share intent.
-- **Reliable Reminder System**: Quick & custom date/time scheduling via `AlarmManager`, `BroadcastReceiver`, notification channels, tap-to-open note deep linking, Android 13+ notification permission handling, exact alarm permission support, and automatic rescheduling after device reboot via `BootCompletedReceiver` + `WorkManager`.
-- **Custom UI**: Pure Jetpack Compose UI with custom `Canvas` drawings (organic background, color swatches, reminder progress ring, calendar indicators, empty-state illustrations) and custom Vector Drawable XML icons.
+- **Home Tab:** 2-column movie poster grid + top Search button.
+- **4-Tab Bottom Navigation:** Home, Search, Playlist, Download.
+- **Movie Detail Page:** Full poster, title, year, genre, rating, duration, description, **Download Full Movie**, **Add to Playlist**, and **Share** buttons.
+- **In-App Local API (`LocalMovieApi.kt`):** No API key or paid server needed. Includes free, legal, open-source sample movies with direct MP4 download URLs.
+- **Auto GitHub Actions Build:** Pushing to `main` or `master` automatically builds an **arm64-v8a** APK and publishes it directly to **GitHub Releases** (does not use GitHub Artifacts).
 
-## Architecture
-Clean **MVVM** architecture organized into:
-- `data.database`: Room entities (`NoteEntity`, `CategoryEntity`, `ReminderEntity`), DAOs, foreign keys, indexes, and type converters.
-- `data.preferences`: DataStore preferences for theme mode, layout, sort order, and notification toggles.
-- `repository`: `NotesRepository` and `DefaultNotesRepository`.
-- `viewmodels`: `NotesViewModel`, `RemindersViewModel`, `SettingsViewModel`.
-- `notifications`, `receivers`, `workers`: Reminder scheduling, notification delivery, boot recovery, and local backup.
-- `ui.theme`, `ui.components`, `screens`, `navigation`: Material 3 theme, custom Canvas components, and Compose screens.
-
-## GitHub Actions (Auto-Build ARM64 APK to Releases)
-This project includes `.github/workflows/build-release.yml` configured specifically for mobile-only / GitHub Actions workflows:
-1. **Automatic Trigger**: Pushing any commit to GitHub automatically starts the build (no manual run required).
-2. **ARM64-v8a Only**: Gradle ABI splits generate only the `arm64-v8a` APK.
-3. **Direct to GitHub Releases**: Uses `softprops/action-gh-release@v2` to publish the installable APK directly to **Releases** (zero GitHub Actions artifact storage used).
-
-## Android Studio Requirements
-- Android Studio Koala (2024.1.1) or newer
-- JDK 17
-- Android SDK 34 (`compileSdk = 34`, `minSdk = 26`)
+## How to Build Using GitHub (No PC Required)
+1. Create a new repository on GitHub (default branch `main`).
+2. Upload all files from this ZIP directly to the root of your repository (make sure `.github/workflows/android-build.yml` is included).
+3. As soon as you push/commit, go to the **Actions** tab to watch the automatic build.
+4. Once the green checkmark appears (usually 2-3 minutes), open the **Releases** section of your repo and download `MovieBox-arm64-v8a.apk`.
+5. Install the APK on your Android phone.
