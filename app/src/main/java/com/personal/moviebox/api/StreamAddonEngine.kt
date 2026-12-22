@@ -250,7 +250,7 @@ object StreamAddonEngine {
     }
 
     private fun detectSeeders(text: String): Int {
-        val match = Regex("(?:👤|seeds?:?\s*)(\d+)", RegexOption.IGNORE_CASE).find(text)
+        val match = Regex("""(?:👤|seeds?:?\s*)(\d+)""", RegexOption.IGNORE_CASE).find(text)
         return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
     }
 
