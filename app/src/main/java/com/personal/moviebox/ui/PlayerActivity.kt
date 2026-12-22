@@ -20,6 +20,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEngineConfig
+import com.nuvio.engine.NuvioTorrentProfile
+import com.nuvio.engine.NuvioUploadMode
 import com.personal.moviebox.databinding.ActivityPlayerBinding
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -72,14 +74,24 @@ class PlayerActivity : AppCompatActivity() {
         lifecycleScope.launch {
             try {
                 val localStreamUrl = withContext(Dispatchers.IO) {
+                    val stateDir = File(filesDir, "nuvio_p2p_state").apply { mkdirs() }
                     val cacheDir = File(cacheDir, "nuvio_p2p_cache").apply { mkdirs() }
                     val config = NuvioEngineConfig(
-                        cacheDir = cacheDir.absolutePath,
-                        maxCacheSizeBytes = 2L * 1024L * 1024L * 1024L
+                        dataDirectory = stateDir,
+                        cacheDirectory = cacheDir,
+                        diskCacheCapacityBytes = 2L * 1024L * 1024L * 1024L,
+                        torrentProfile = NuvioTorrentProfile.Fast,
+                        uploadMode = NuvioUploadMode.Disabled,
+                        streamInactivityTimeoutMilliseconds = 0
                     )
-                    val engine = NuvioEngine(config)
+                    val engine = NuvioEngine.create(config)
                     nuvioEngine = engine
-                    val stream = engine.startMagnet(magnetUrl)
+                    val torrentId = engine.addMagnet(magnetUrl)
+                    val stream = engine.prepareStream(
+                        torrentId = torrentId,
+                        fileIndex = null,
+                        filenameHint = null
+                    )
                     stream.url
                 }
                 if (localStreamUrl.isNotBlank()) {
@@ -163,6 +175,10 @@ class PlayerActivity : AppCompatActivity() {
         super.onDestroy()
         player?.release()
         player = null
+        try {
+            nuvioEngine?.shutdown()
+        } catch (_: Exception) {
+        }
         try {
             nuvioEngine?.close()
         } catch (_: Exception) {
