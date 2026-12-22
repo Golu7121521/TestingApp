@@ -1,5 +1,6 @@
-package com.personal.moviebox.ui
+()package com.personal.moviebox.ui
 
+import kotlinx.coroutines.CoroutineScope
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -171,18 +172,23 @@ class PlayerActivity : AppCompatActivity() {
         player?.pause()
     }
 
-    override fun onDestroy() {
+        override fun onDestroy() {
         super.onDestroy()
         player?.release()
         player = null
-        try {
-            nuvioEngine?.shutdown()
-        } catch (_: Exception) {
-        }
-        try {
-            nuvioEngine?.close()
-        } catch (_: Exception) {
-        }
+        val engineToClose = nuvioEngine
         nuvioEngine = null
+        if (engineToClose != null) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    engineToClose.shutdown()
+                } catch (_: Exception) {
+                }
+                try {
+                    engineToClose.close()
+                } catch (_: Exception) {
+                }
+            }
+        }
     }
-}
+
