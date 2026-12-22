@@ -28,7 +28,7 @@
             android:layout_height="36dp"
             android:layout_marginEnd="8dp"
             android:backgroundTint="@color/bg_dark"
-            android:text="Addons"
+            android:text="Plugins"
             android:textColor="@color/text_primary"
             android:textSize="12sp" />
 
