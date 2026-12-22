@@ -1,6 +1,5 @@
-()package com.personal.moviebox.ui
+package com.personal.moviebox.ui
 
-import kotlinx.coroutines.CoroutineScope
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -24,6 +23,7 @@ import com.nuvio.engine.NuvioEngineConfig
 import com.nuvio.engine.NuvioTorrentProfile
 import com.nuvio.engine.NuvioUploadMode
 import com.personal.moviebox.databinding.ActivityPlayerBinding
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -172,7 +172,7 @@ class PlayerActivity : AppCompatActivity() {
         player?.pause()
     }
 
-        override fun onDestroy() {
+    override fun onDestroy() {
         super.onDestroy()
         player?.release()
         player = null
@@ -191,4 +191,4 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
     }
-
+}
