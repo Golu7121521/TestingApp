@@ -11,9 +11,13 @@ object DownloadTracker {
     private const val PREF_NAME = "moviebox_downloads_v2"
     private const val KEY_JSON = "downloaded_movies_json"
 
-    fun startDownload(context: Context, movie: Movie, customUrl: String? = null): Long {
-        val downloadUrl = if (!customUrl.isNullOrBlank()) customUrl else movie.posterUrl
-        val ext = if (!customUrl.isNullOrBlank() && customUrl.endsWith(".mp4")) "mp4" else "jpg"
+    fun startDownload(context: Context, movie: Movie, streamUrl: String? = null, headers: Map<String, String> = emptyMap()): Long {
+        val downloadUrl = if (!streamUrl.isNullOrBlank()) streamUrl else movie.posterUrl
+        val ext = when {
+            downloadUrl.contains(".mp4", ignoreCase = true) -> "mp4"
+            downloadUrl.contains(".mkv", ignoreCase = true) -> "mkv"
+            else -> "jpg"
+        }
         val safeName = movie.title.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val fileName = "${safeName}.$ext"
 
@@ -24,6 +28,8 @@ object DownloadTracker {
             .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, "MovieBox/$fileName")
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
+
+        headers.forEach { (k, v) -> request.addRequestHeader(k, v) }
 
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val downloadId = dm.enqueue(request)

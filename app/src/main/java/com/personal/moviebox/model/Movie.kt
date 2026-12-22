@@ -12,6 +12,7 @@ data class Movie(
     val duration: String,
     val description: String,
     val posterUrl: String,
+    val imdbId: String = "",
     val trailerKey: String = ""
 ) : Serializable {
 
@@ -24,6 +25,7 @@ data class Movie(
         put("duration", duration)
         put("description", description)
         put("posterUrl", posterUrl)
+        put("imdbId", imdbId)
         put("trailerKey", trailerKey)
     }
 
@@ -37,6 +39,7 @@ data class Movie(
             duration = obj.optString("duration", ""),
             description = obj.optString("description", ""),
             posterUrl = obj.optString("posterUrl", ""),
+            imdbId = obj.optString("imdbId", ""),
             trailerKey = obj.optString("trailerKey", "")
         )
     }

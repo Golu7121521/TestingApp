@@ -35,7 +35,7 @@
             <ImageView
                 android:id="@+id/ivDetailPoster"
                 android:layout_width="match_parent"
-                android:layout_height="360dp"
+                android:layout_height="340dp"
                 android:layout_marginTop="12dp"
                 android:scaleType="centerCrop"
                 android:background="@color/surface_dark" />
@@ -58,14 +58,23 @@
                 android:textSize="14sp" />
 
             <Button
-                android:id="@+id/btnDownloadMovie"
+                android:id="@+id/btnStreamMovie"
                 android:layout_width="match_parent"
                 android:layout_height="52dp"
                 android:layout_marginTop="18dp"
                 android:backgroundTint="@color/accent_red"
-                android:text="Download"
+                android:text="▶ Stream Movie"
                 android:textColor="@color/text_primary"
                 android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnDownloadMovie"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="@color/surface_dark"
+                android:text="Download Movie"
+                android:textColor="@color/text_primary" />
 
             <Button
                 android:id="@+id/btnWatchTrailer"
@@ -73,7 +82,7 @@
                 android:layout_height="48dp"
                 android:layout_marginTop="10dp"
                 android:backgroundTint="@color/surface_dark"
-                android:text="▶ Watch Trailer"
+                android:text="Watch Trailer (YouTube)"
                 android:textColor="@color/text_primary" />
 
             <LinearLayout

@@ -9,12 +9,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 
-/**
- * Direct TMDB v3 API + Streaming Catalogs client.
- * Combines the catalog/metadata approach of:
- * - mrcanelas/tmdb-addon (TMDB trending, search, details, trailers)
- * - rleroi/Stremio-Streaming-Catalogs-Addon (Netflix, Prime, Disney+, Apple TV+ catalogs)
- */
 object TmdbCatalogApi {
 
     private const val API_KEY = "bda15b72d8122a53b19ef34ab5f04523"
@@ -22,7 +16,6 @@ object TmdbCatalogApi {
     private const val IMAGE_BASE = "https://image.tmdb.org/t/p/w500"
     private const val WATCH_REGION = "IN"
 
-    // Streaming Provider IDs used by TMDB / Stremio Streaming Catalogs
     const val PROVIDER_ALL = 0
     const val PROVIDER_NETFLIX = 8
     const val PROVIDER_PRIME = 119
@@ -49,7 +42,7 @@ object TmdbCatalogApi {
     }
 
     suspend fun getMovieDetails(movieId: String): Movie? = withContext(Dispatchers.IO) {
-        val endpoint = "$BASE_URL/movie/$movieId?api_key=$API_KEY&language=en-US&append_to_response=videos"
+        val endpoint = "$BASE_URL/movie/$movieId?api_key=$API_KEY&language=en-US&append_to_response=videos,external_ids"
         val json = fetchJson(endpoint) ?: return@withContext null
 
         val title = json.optString("title", "Unknown")
@@ -62,6 +55,14 @@ object TmdbCatalogApi {
         val posterPath = json.optString("poster_path", "")
         val posterUrl = if (posterPath.isNotEmpty() && posterPath != "null") "$IMAGE_BASE$posterPath" else ""
 
+        val directImdb = json.optString("imdb_id", "")
+        val extImdb = json.optJSONObject("external_ids")?.optString("imdb_id", "") ?: ""
+        val imdbId = when {
+            directImdb.startsWith("tt") -> directImdb
+            extImdb.startsWith("tt") -> extImdb
+            else -> ""
+        }
+
         val genresArr = json.optJSONArray("genres")
         val genreList = mutableListOf<String>()
         if (genresArr != null) {
@@ -73,8 +74,7 @@ object TmdbCatalogApi {
         val genre = if (genreList.isNotEmpty()) genreList.joinToString(", ") else "Movie"
 
         var trailerKey = ""
-        val videosObj = json.optJSONObject("videos")
-        val videoResults = videosObj?.optJSONArray("results")
+        val videoResults = json.optJSONObject("videos")?.optJSONArray("results")
         if (videoResults != null) {
             for (i in 0 until videoResults.length()) {
                 val v = videoResults.optJSONObject(i) ?: continue
@@ -94,6 +94,7 @@ object TmdbCatalogApi {
             duration = duration,
             description = overview,
             posterUrl = posterUrl,
+            imdbId = imdbId,
             trailerKey = trailerKey
         )
     }
@@ -138,9 +139,7 @@ object TmdbCatalogApi {
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val text = conn.inputStream.bufferedReader().use { it.readText() }
                 JSONObject(text)
-            } else {
-                null
-            }
+            } else null
         } catch (e: Exception) {
             e.printStackTrace()
             null
