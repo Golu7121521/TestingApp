@@ -1,11 +1,8 @@
 package com.stremio.client.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,7 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -52,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.stremio.client.data.download.VideoDownloader
 import com.stremio.client.data.model.StreamSource
 import com.stremio.client.ui.viewmodel.MainViewModel
 
@@ -63,7 +61,7 @@ fun DetailScreen(
     metaId: String,
     viewModel: MainViewModel,
     onBack: () -> Unit,
-    onPlayStream: (streamUrl: String, title: String) -> Unit
+    onPlayStream: (streamUrl: String, title: String, fileIdx: Int?) -> Unit
 ) {
     val state by viewModel.detailState.collectAsState()
     val streamingServerUrl by viewModel.streamingServerUrl.collectAsState()
@@ -226,57 +224,49 @@ fun DetailScreen(
                 }
             } else {
                 items(state.streams) { source ->
+                    val stream = source.stream
+                    val displayTitle = meta?.name ?: stream.displayName
+
                     StreamSourceRow(
                         source = source,
-                        hasStreamingServer = streamingServerUrl.isNotBlank(),
                         onClick = {
-                            val stream = source.stream
-                            val displayTitle = meta?.name ?: stream.displayName
                             when {
                                 stream.isDirectHttpStream -> {
-                                    onPlayStream(stream.url!!, displayTitle)
-                                }
-
-                                stream.isExternalLinkStream -> {
-                                    openExternalUri(context, stream.externalUrl!!)
+                                    onPlayStream(stream.url!!, displayTitle, null)
                                 }
 
                                 stream.isTorrentStream -> {
                                     val server = streamingServerUrl.trim().trimEnd('/')
                                     if (server.isNotBlank()) {
                                         val idx = stream.fileIdx ?: 0
-                                        val serverStreamUrl = "$server/${stream.infoHash}/$idx"
-                                        onPlayStream(serverStreamUrl, displayTitle)
+                                        onPlayStream("$server/${stream.infoHash}/$idx", displayTitle, null)
                                     } else {
                                         val magnetUri = stream.buildMagnetUri(displayTitle)
                                         if (magnetUri != null) {
-                                            val launched = openExternalUri(context, magnetUri)
-                                            if (!launched) {
-                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                clipboard.setPrimaryClip(ClipData.newPlainText("Magnet Link", magnetUri))
-                                                Toast.makeText(
-                                                    context,
-                                                    "Magnet link copied. Install a torrent player or set a Streaming Server URL in Settings.",
-                                                    Toast.LENGTH_LONG
-                                                ).show()
-                                            }
+                                            onPlayStream(magnetUri, displayTitle, stream.fileIdx)
                                         }
                                     }
                                 }
+
+                                stream.isExternalLinkStream -> {
+                                    openExternalUri(context, stream.externalUrl!!)
+                                }
                             }
                         },
-                        onOpenExternal = if (source.stream.isDirectHttpStream) {
-                            {
-                                val intent = Intent(Intent.ACTION_VIEW).apply {
-                                    setDataAndType(Uri.parse(source.stream.url!!), "video/*")
-                                }
-                                runCatching {
-                                    context.startActivity(Intent.createChooser(intent, "Open with External Player"))
-                                }.onFailure {
-                                    openExternalUri(context, source.stream.url!!)
+                        onDownload = when {
+                            stream.isDirectHttpStream -> {
+                                { VideoDownloader.downloadDirectVideo(context, stream.url!!, displayTitle) }
+                            }
+                            stream.isTorrentStream -> {
+                                {
+                                    val magnetUri = stream.buildMagnetUri(displayTitle)
+                                    if (magnetUri != null) {
+                                        VideoDownloader.downloadTorrentVideo(context, magnetUri, stream.fileIdx)
+                                    }
                                 }
                             }
-                        } else null
+                            else -> null
+                        }
                     )
                 }
             }
@@ -295,22 +285,20 @@ private fun openExternalUri(context: Context, uriString: String): Boolean {
 @Composable
 private fun StreamSourceRow(
     source: StreamSource,
-    hasStreamingServer: Boolean,
     onClick: () -> Unit,
-    onOpenExternal: (() -> Unit)?
+    onDownload: (() -> Unit)?
 ) {
     val stream = source.stream
     val isPlayable = stream.isDirectHttpStream || stream.isExternalLinkStream || stream.isTorrentStream
 
     val icon = when {
-        stream.isDirectHttpStream -> Icons.Default.PlayArrow
-        stream.isTorrentStream -> if (hasStreamingServer) Icons.Default.PlayArrow else Icons.Default.CloudDownload
+        stream.isDirectHttpStream || stream.isTorrentStream -> Icons.Default.PlayArrow
         else -> Icons.AutoMirrored.Filled.OpenInNew
     }
 
     val badge = when {
         stream.isDirectHttpStream -> "HTTP"
-        stream.isTorrentStream -> if (hasStreamingServer) "SERVER" else "MAGNET"
+        stream.isTorrentStream -> "TORRENT"
         stream.isExternalLinkStream -> "EXTERNAL"
         else -> ""
     }
@@ -349,11 +337,11 @@ private fun StreamSourceRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (onOpenExternal != null) {
-                IconButton(onClick = onOpenExternal) {
+            if (onDownload != null) {
+                IconButton(onClick = onDownload) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = "Open in External Player",
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Download Video",
                         tint = MaterialTheme.colorScheme.secondary
                     )
                 }

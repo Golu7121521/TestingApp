@@ -83,26 +83,31 @@ fun AppNavigation(viewModel: MainViewModel = viewModel()) {
                 metaId = metaId,
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onPlayStream = { streamUrl, title ->
-                    val route = "player/${Uri.encode(streamUrl)}/${Uri.encode(title)}"
+                onPlayStream = { streamUrl, title, fileIdx ->
+                    val idx = fileIdx ?: -1
+                    val route = "player/${Uri.encode(streamUrl)}/${Uri.encode(title)}/$idx"
                     navController.navigate(route)
                 }
             )
         }
 
         composable(
-            route = "player/{streamUrl}/{title}",
+            route = "player/{streamUrl}/{title}/{fileIdx}",
             arguments = listOf(
                 navArgument("streamUrl") { type = NavType.StringType },
-                navArgument("title") { type = NavType.StringType }
+                navArgument("title") { type = NavType.StringType },
+                navArgument("fileIdx") { type = NavType.IntType }
             )
         ) { backStackEntry ->
             val streamUrl = Uri.decode(backStackEntry.arguments?.getString("streamUrl").orEmpty())
             val title = Uri.decode(backStackEntry.arguments?.getString("title").orEmpty())
+            val rawIdx = backStackEntry.arguments?.getInt("fileIdx") ?: -1
+            val fileIdx = if (rawIdx >= 0) rawIdx else null
 
             PlayerScreen(
                 streamUrl = streamUrl,
                 title = title,
+                fileIdx = fileIdx,
                 onBack = { navController.popBackStack() }
             )
         }

@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,10 +25,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +38,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +49,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -66,7 +72,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
+import com.stremio.client.data.download.VideoDownloader
 import com.stremio.client.data.network.NetworkModule
+import com.stremio.client.data.torrent.TorrentStreamEngine
 
 private data class AudioTrackOption(
     val group: Tracks.Group,
@@ -81,15 +89,27 @@ private data class AudioTrackOption(
 fun PlayerScreen(
     streamUrl: String,
     title: String,
+    fileIdx: Int? = null,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
+    val isMagnet = streamUrl.startsWith("magnet:", ignoreCase = true)
+
+    val torrentState by TorrentStreamEngine.playbackState.collectAsState()
+    val effectivePlayUrl = if (isMagnet) torrentState.localStreamUrl else streamUrl
+
     var isLandscapeFullscreen by remember { mutableStateOf(true) }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var audioUnsupportedWarning by remember { mutableStateOf(false) }
+
+    LaunchedEffect(streamUrl, fileIdx) {
+        if (isMagnet) {
+            TorrentStreamEngine.startStreaming(context, streamUrl, fileIdx)
+        }
+    }
 
     val trackSelector = remember {
         DefaultTrackSelector(context).apply {
@@ -104,7 +124,7 @@ fun PlayerScreen(
         }
     }
 
-    val exoPlayer = remember(streamUrl) {
+    val exoPlayer = remember {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             setEnableDecoderFallback(true)
@@ -129,10 +149,15 @@ fun PlayerScreen(
                 setAudioAttributes(audioAttributes, true)
                 setHandleAudioBecomingNoisy(true)
                 volume = 1.0f
-                setMediaItem(MediaItem.fromUri(streamUrl))
-                prepare()
-                playWhenReady = true
             }
+    }
+
+    LaunchedEffect(effectivePlayUrl) {
+        if (!effectivePlayUrl.isNullOrBlank()) {
+            exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl))
+            exoPlayer.prepare()
+            exoPlayer.playWhenReady = true
+        }
     }
 
     DisposableEffect(exoPlayer) {
@@ -232,6 +257,9 @@ fun PlayerScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             exoPlayer.release()
+            if (isMagnet) {
+                TorrentStreamEngine.stopStreaming()
+            }
             activity?.let { act ->
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
@@ -241,8 +269,9 @@ fun PlayerScreen(
     }
 
     val openInExternalPlayer = {
+        val targetUrl = effectivePlayUrl ?: streamUrl
         val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(Uri.parse(streamUrl), "video/*")
+            setDataAndType(Uri.parse(targetUrl), "video/*")
         }
         runCatching {
             exoPlayer.pause()
@@ -251,30 +280,72 @@ fun PlayerScreen(
         Unit
     }
 
+    val startDownload = {
+        if (isMagnet) {
+            VideoDownloader.downloadTorrentVideo(context, streamUrl, fileIdx)
+        } else {
+            VideoDownloader.downloadDirectVideo(context, streamUrl, title)
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
     ) {
-        AndroidView(
-            factory = { ctx ->
-                PlayerView(ctx).apply {
-                    player = exoPlayer
-                    useController = true
-                    layoutParams = FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT
+        if (!effectivePlayUrl.isNullOrBlank()) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = true
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (isMagnet && (torrentState.isPreparing || torrentState.errorMessage != null)) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (torrentState.errorMessage != null) {
+                    Text(
+                        text = torrentState.errorMessage.orEmpty(),
+                        color = MaterialTheme.colorScheme.error,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Button(onClick = onBack) {
+                        Text("Go Back")
+                    }
+                } else {
+                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Text(
+                        text = torrentState.statusText.ifBlank { "Starting built-in torrent engine..." },
+                        color = Color.White,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+            }
+        }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.5f))
+                .background(Color.Black.copy(alpha = 0.55f))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -286,14 +357,30 @@ fun PlayerScreen(
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (isMagnet && !torrentState.isPreparing && torrentState.statusText.isNotBlank()) {
+                    Text(
+                        text = torrentState.statusText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color(0xFF00D4AA),
+                        maxLines = 1
+                    )
+                }
+            }
+            IconButton(onClick = startDownload) {
+                Icon(
+                    imageVector = Icons.Default.Download,
+                    contentDescription = "Download Video",
+                    tint = Color.White
+                )
+            }
             if (audioTracks.isNotEmpty()) {
                 IconButton(onClick = { showAudioDialog = true }) {
                     Icon(
