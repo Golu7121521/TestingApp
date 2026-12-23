@@ -21,11 +21,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.nuvio.engine.NuvioEngine
 import com.nuvio.engine.NuvioEngineConfig
+import com.nuvio.engine.NuvioEngineException
+import com.nuvio.engine.NuvioTorrentFile
 import com.nuvio.engine.NuvioTorrentProfile
 import com.nuvio.engine.NuvioUploadMode
 import com.personal.moviebox.databinding.ActivityPlayerBinding
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -93,20 +96,40 @@ class PlayerActivity : AppCompatActivity() {
                     val engine = NuvioEngine.create(config)
                     nuvioEngine = engine
                     val torrentId = engine.addMagnet(magnetUrl)
-                    val stream = withTimeoutOrNull(30_000L) {
+                    // addMagnet ke turant baad metadata ready nahi hota, pehle uska wait karo
+                    val files = withTimeoutOrNull(90_000L) {
+                        var list: List<NuvioTorrentFile> = emptyList()
+                        while (list.isEmpty()) {
+                            try {
+                                list = engine.files(torrentId)
+                            } catch (_: NuvioEngineException) {
+                                // metadata abhi nahi aaya
+                            }
+                            if (list.isEmpty()) delay(500L)
+                        }
+                        list
+                    } ?: throw IllegalStateException("Torrent metadata nahi mila (90s). Seeders kam hain ya network P2P block kar raha hai.")
+
+                    val videoExt = listOf(".mkv", ".mp4", ".avi", ".webm", ".mov", ".m4v", ".ts")
+                    val chosenIdx = files.firstOrNull { it.index == fileIdx }?.index
+                        ?: files.filter { f -> videoExt.any { f.path.endsWith(it, ignoreCase = true) } }
+                            .maxByOrNull { it.size }?.index
+                        ?: files.maxByOrNull { it.size }?.index
+
+                    val stream = withTimeoutOrNull(60_000L) {
                         engine.prepareStream(
                             torrentId = torrentId,
-                            fileIndex = if (fileIdx >= 0) fileIdx else null,
+                            fileIndex = chosenIdx,
                             filenameHint = null
                         )
-                    } ?: throw IllegalStateException("Timed out waiting for torrent metadata/peers (30s).")
+                    } ?: throw IllegalStateException("Stream prepare nahi hua (60s). Dusra source try karo.")
                     stream.url
                 }
 
                 if (isFinishing || isDestroyed) return@launch
 
                 if (localStreamUrl.isNotBlank()) {
-                    startExoPlayer(localStreamUrl, headers, isLocalP2p = true)
+                    startExoPlayer(localStreamUrl, hashMapOf(), isLocalP2p = true)
                 } else {
                     binding.progressPlayer.visibility = View.GONE
                     showErrorDialog("P2P Stream Error", "Engine returned an empty stream URL.")
