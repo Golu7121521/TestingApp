@@ -1,5 +1,9 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.viewmodel.PlaybackRequest
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -87,30 +91,10 @@ fun DetailScreen(
     val meta = state.meta
 
     fun play(source: StreamSource) {
-        val stream = source.stream
-        val displayTitle = meta?.name ?: stream.displayName
-        when {
-            stream.isDirectHttpStream -> {
-                onPlayStream(stream.url!!, displayTitle, null, stream.behaviorHints?.proxyHeaders?.request.orEmpty())
-            }
-
-            stream.isTorrentStream -> {
-                val server = streamingServerUrl.trim().trimEnd('/')
-                if (server.isNotBlank()) {
-                    val idx = stream.fileIdx ?: 0
-                    onPlayStream("$server/${stream.infoHash}/$idx", displayTitle, null, emptyMap())
-                } else {
-                    val magnetUri = stream.buildMagnetUri(displayTitle)
-                    if (magnetUri != null) {
-                        onPlayStream(magnetUri, displayTitle, stream.fileIdx, emptyMap())
-                    }
-                }
-            }
-
-            stream.isExternalLinkStream -> {
-                openExternalUri(context, stream.externalUrl!!)
-            }
-        }
+        val external = source.stream.externalUrl
+        val r = resolveStream(source, streamingServerUrl, meta?.name)
+        if (r != null) onPlayStream(r.streamUrl, r.title, r.fileIdx, r.headers)
+        else if (source.stream.isExternalLinkStream && external != null) openExternalUri(context, external)
     }
 
     Box(
@@ -179,7 +163,14 @@ fun DetailScreen(
                     }
                 }
 
-                item { SectionHeader("Available Streams", Modifier.padding(horizontal = 16.dp)) }
+                item {
+                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SectionHeader("Available Streams", Modifier.weight(1f))
+                        IconButton(onClick = { viewModel.reloadStreams(type) }, enabled = !state.isLoadingStreams) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Reload links")
+                        }
+                    }
+                }
 
                 if (state.isLoadingStreams) {
                     item {
@@ -223,6 +214,20 @@ fun DetailScreen(
                         }
                     }
                 }
+            }
+        }
+
+        val library by viewModel.library.collectAsState()
+        if (meta != null) {
+            IconButton(
+                onClick = { viewModel.toggleLibrary(listOf(addonBaseUrl, type, metaId, meta.name, meta.poster.orEmpty())) },
+                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)
+                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
+            ) {
+                Icon(
+                    if (library.any { it[2] == metaId }) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                    contentDescription = "Save to library", tint = Color.White
+                )
             }
         }
 
@@ -486,4 +491,18 @@ private fun StreamSourceRow(
             }
         }
     }
+}
+
+internal fun resolveStream(source: StreamSource, serverUrl: String, name: String?): PlaybackRequest? {
+    val stream = source.stream
+    val title = name ?: stream.displayName
+    if (stream.isDirectHttpStream) {
+        return PlaybackRequest(streamUrl = stream.url!!, title = title, headers = stream.behaviorHints?.proxyHeaders?.request.orEmpty())
+    }
+    if (!stream.isTorrentStream) return null
+    val server = serverUrl.trim().trimEnd('/')
+    if (server.isNotBlank()) {
+        return PlaybackRequest(streamUrl = "$server/${stream.infoHash}/${stream.fileIdx ?: 0}", title = title)
+    }
+    return stream.buildMagnetUri(title)?.let { PlaybackRequest(streamUrl = it, title = title, fileIdx = stream.fileIdx) }
 }

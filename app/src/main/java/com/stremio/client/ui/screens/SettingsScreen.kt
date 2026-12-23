@@ -38,19 +38,12 @@ import com.stremio.client.ui.viewmodel.MainViewModel
 @Composable
 fun SettingsScreen(
     viewModel: MainViewModel,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenAddons: () -> Unit
 ) {
-    val savedKey by viewModel.tmdbApiKey.collectAsState()
     val savedServerUrl by viewModel.streamingServerUrl.collectAsState()
-    var apiKeyInput by remember { mutableStateOf(savedKey) }
     var serverUrlInput by remember { mutableStateOf(savedServerUrl) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(savedKey) {
-        if (apiKeyInput.isBlank() && savedKey.isNotBlank()) {
-            apiKeyInput = savedKey
-        }
-    }
 
     LaunchedEffect(savedServerUrl) {
         if (serverUrlInput.isBlank() && savedServerUrl.isNotBlank()) {
@@ -67,37 +60,11 @@ fun SettingsScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp)
+                .padding(bottom = 90.dp)
         ) {
-            SectionHeader("TMDB Metadata Enrichment")
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                text = "Used to fill in missing posters and descriptions when an addon omits them.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(modifier = Modifier.height(12.dp))
-
-            OutlinedTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("TMDB API Key") },
-                singleLine = true,
-                shape = RoundedCornerShape(16.dp)
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            Button(
-                onClick = {
-                    viewModel.saveTmdbApiKey(apiKeyInput)
-                    feedbackMessage = "TMDB API key saved."
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Save API Key")
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-            HorizontalDivider()
+            SectionHeader("Plugins and addons")
+            Spacer(modifier = Modifier.height(8.dp))
+            Button(onClick = onOpenAddons, modifier = Modifier.fillMaxWidth()) { Text("Manage plugins and addons") }
             Spacer(modifier = Modifier.height(24.dp))
 
             SectionHeader("Torrent Streaming Server (Optional)")

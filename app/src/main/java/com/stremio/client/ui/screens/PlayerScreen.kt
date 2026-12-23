@@ -1,5 +1,23 @@
 package com.stremio.client.ui.screens
 
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Slider
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.ui.AspectRatioFrameLayout
+import kotlinx.coroutines.delay
+import com.stremio.client.ui.viewmodel.MainViewModel
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -94,7 +112,8 @@ fun PlayerScreen(
     title: String,
     fileIdx: Int? = null,
     headers: Map<String, String> = emptyMap(),
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    viewModel: MainViewModel
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -104,9 +123,20 @@ fun PlayerScreen(
     val torrentState by TorrentStreamEngine.playbackState.collectAsState()
     val effectivePlayUrl = if (isMagnet) torrentState.localStreamUrl else streamUrl
 
+    val detail by viewModel.detailState.collectAsState()
+    val serverUrl by viewModel.streamingServerUrl.collectAsState()
+    var panel by remember { mutableStateOf<String?>(null) }
+    var controls by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var playing by remember { mutableStateOf(true) }
+    var position by remember { mutableLongStateOf(0L) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var seekTo by remember { mutableStateOf<Float?>(null) }
+    var resumeAt by remember { mutableLongStateOf(0L) }
+    var speed by remember { mutableFloatStateOf(1f) }
+    var resize by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
     var isLandscapeFullscreen by remember { mutableStateOf(true) }
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
-    var showAudioDialog by remember { mutableStateOf(false) }
     var audioUnsupportedWarning by remember { mutableStateOf(false) }
     var isBuffering by remember { mutableStateOf(true) }
     var playerErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -140,7 +170,11 @@ fun PlayerScreen(
         val customUa = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
             ?: NetworkModule.DEFAULT_USER_AGENT
 
-        val dataSourceFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+        val dataSourceFactory = OkHttpDataSource.Factory(
+            // No API headers or logging on video traffic, and patient timeouts
+            NetworkModule.okHttpClient.newBuilder().apply { interceptors().clear() }
+                .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS).build()
+        )
             .setUserAgent(customUa)
             .apply {
                 if (headers.isNotEmpty()) {
@@ -158,6 +192,13 @@ fun PlayerScreen(
         ExoPlayer.Builder(context, renderersFactory)
             .setTrackSelector(trackSelector)
             .setMediaSourceFactory(mediaSourceFactory)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(50_000, 180_000, 2_000, 5_000)
+                    .setTargetBufferBytes(96 * 1024 * 1024)
+                    .setBackBuffer(20_000, true)
+                    .build()
+            )
             .build()
             .apply {
                 setAudioAttributes(audioAttributes, true)
@@ -166,11 +207,12 @@ fun PlayerScreen(
             }
     }
 
-    LaunchedEffect(effectivePlayUrl) {
+    LaunchedEffect(exoPlayer, effectivePlayUrl) {
         if (!effectivePlayUrl.isNullOrBlank()) {
             playerErrorMessage = null
             isBuffering = true
-            exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl))
+            exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl), resumeAt)
+            exoPlayer.setPlaybackSpeed(speed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
         }
@@ -291,15 +333,34 @@ fun PlayerScreen(
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
-            exoPlayer.release()
-            if (isMagnet) {
-                TorrentStreamEngine.stopStreaming()
-            }
             activity?.let { act ->
                 act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            exoPlayer.release()
+            if (isMagnet) TorrentStreamEngine.stopStreaming()
+        }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            position = exoPlayer.currentPosition
+            duration = exoPlayer.duration.coerceAtLeast(0L)
+            playing = exoPlayer.playWhenReady
+            delay(500)
+        }
+    }
+
+    LaunchedEffect(controls, playing, panel, seekTo) {
+        if (controls && playing && panel == null && seekTo == null) {
+            delay(4000)
+            controls = false
         }
     }
 
@@ -337,16 +398,20 @@ fun PlayerScreen(
                 factory = { ctx ->
                     PlayerView(ctx).apply {
                         player = exoPlayer
-                        useController = true
+                        useController = false
+                        keepScreenOn = true
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                     }
                 },
+                update = { it.player = exoPlayer; it.resizeMode = resize },
                 modifier = Modifier.fillMaxSize()
             )
         }
+
+        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { controls = !controls })
 
         if (!isMagnet && isBuffering && playerErrorMessage == null) {
             CircularProgressIndicator(
@@ -421,6 +486,7 @@ fun PlayerScreen(
             }
         }
 
+        if (controls && !locked) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -462,7 +528,7 @@ fun PlayerScreen(
                 )
             }
             if (audioTracks.isNotEmpty()) {
-                IconButton(onClick = { showAudioDialog = true }) {
+                IconButton(onClick = { panel = "Audio" }) {
                     Icon(
                         imageVector = Icons.Default.Audiotrack,
                         contentDescription = "Audio Tracks",
@@ -484,6 +550,38 @@ fun PlayerScreen(
                     tint = Color.White
                 )
             }
+        }
+
+        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { exoPlayer.seekBack() }) { Icon(Icons.Default.Replay, "Back", tint = Color.White, modifier = Modifier.size(36.dp)) }
+            IconButton(
+                onClick = { exoPlayer.playWhenReady = !playing; playing = !playing },
+                modifier = Modifier.size(68.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
+            ) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", tint = Color.Black, modifier = Modifier.size(40.dp)) }
+            IconButton(onClick = { exoPlayer.seekForward() }) { Icon(Icons.Default.Replay, "Forward", tint = Color.White, modifier = Modifier.size(36.dp).graphicsLayer(scaleX = -1f)) }
+        }
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
+                .padding(horizontal = 20.dp, vertical = 8.dp)
+        ) {
+            Slider(
+                value = seekTo ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
+                onValueChange = { seekTo = it },
+                onValueChangeFinished = { seekTo?.let { exoPlayer.seekTo((it * duration).toLong()) }; seekTo = null }
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${clock(position)} / ${clock(duration)}", color = Color.White, modifier = Modifier.weight(1f))
+                TextButton(onClick = { panel = "Server" }) { Text("Server") }
+                TextButton(onClick = { panel = "Audio" }) { Text("Audio") }
+                TextButton(onClick = { panel = "Speed" }) { Text("${speed}x") }
+                TextButton(onClick = { resize = if (resize == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) { Text("Zoom") }
+                TextButton(onClick = { locked = true; controls = false }) { Text("Lock") }
+            }
+        }
+        }
+        if (locked) {
+            TextButton(onClick = { locked = false; controls = true }, modifier = Modifier.align(Alignment.CenterStart).padding(16.dp)) { Text("Unlock") }
         }
 
         if (audioUnsupportedWarning) {
@@ -508,65 +606,61 @@ fun PlayerScreen(
             }
         }
 
-        if (showAudioDialog) {
-            AlertDialog(
-                onDismissRequest = { showAudioDialog = false },
-                title = { Text("Select Audio Track") },
-                text = {
-                    Column {
-                        audioTracks.forEach { option ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(enabled = option.isSupported) {
-                                        trackSelector.setParameters(
-                                            trackSelector.buildUponParameters()
-                                                .setOverrideForType(
-                                                    TrackSelectionOverride(
-                                                        option.group.mediaTrackGroup,
-                                                        option.trackIndex
-                                                    )
-                                                )
-                                        )
-                                        showAudioDialog = false
-                                    }
-                                    .padding(vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(
-                                    text = option.label,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = if (option.isSelected) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (option.isSupported) {
-                                        MaterialTheme.colorScheme.onSurface
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.weight(1f)
-                                )
-                                if (option.isSelected) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = "Selected",
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+        panel?.let { open ->
+            Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = null })
+            // 70% transparent black behind every list
+            LazyColumn(
+                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
+                    .background(Color.Black.copy(alpha = 0.3f)).padding(16.dp)
+            ) {
+                item { Text(open, color = Color.White, style = MaterialTheme.typography.titleLarge) }
+                when (open) {
+                    "Server" -> {
+                        items(detail.streams.mapNotNull { src -> resolveStream(src, serverUrl, title)?.let { src to it } }) { (src, req) ->
+                            PanelRow("${src.addonName} • ${src.stream.displayName}", req.streamUrl == streamUrl) {
+                                resumeAt = exoPlayer.currentPosition
+                                viewModel.setPlaybackRequest(req.streamUrl, req.title, req.fileIdx, req.headers)
+                                panel = null
                             }
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Tip: If a track is marked Unsupported (e.g. DTS/TrueHD), tap the external player icon to open in VLC or MX Player.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        item {
+                            TextButton(onClick = { viewModel.reloadStreams(detail.meta?.type ?: "movie") }, enabled = !detail.isLoadingStreams) {
+                                Text(if (detail.isLoadingStreams) "Loading links…" else "Reload links")
+                            }
+                        }
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showAudioDialog = false }) {
-                        Text("Close")
+                    "Speed" -> items(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)) { v ->
+                        PanelRow("${v}x", v == speed) { speed = v; exoPlayer.setPlaybackSpeed(v); panel = null }
+                    }
+                    else -> items(audioTracks) { option ->
+                        PanelRow(option.label, option.isSelected) {
+                            if (option.isSupported) {
+                                trackSelector.setParameters(
+                                    trackSelector.buildUponParameters().setOverrideForType(
+                                        TrackSelectionOverride(option.group.mediaTrackGroup, option.trackIndex)
+                                    )
+                                )
+                                panel = null
+                            }
+                        }
                     }
                 }
-            )
+            }
         }
     }
+}
+
+@Composable
+private fun PanelRow(label: String, selected: Boolean, onClick: () -> Unit) {
+    Text(
+        label,
+        color = if (selected) MaterialTheme.colorScheme.primary else Color.White,
+        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp)
+    )
+}
+
+private fun clock(ms: Long): String {
+    val s = ms / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }

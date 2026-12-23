@@ -78,8 +78,7 @@ fun HomeScreen(
     viewModel: MainViewModel,
     onCatalogClick: (addonBaseUrl: String, type: String, catalogId: String, title: String) -> Unit,
     onMetaClick: (addonBaseUrl: String, type: String, id: String) -> Unit,
-    onOpenAddons: () -> Unit,
-    onOpenSettings: () -> Unit
+    searchMode: Boolean = false
 ) {
     val state by viewModel.homeState.collectAsState()
     val rows by viewModel.catalogRows.collectAsState()
@@ -95,14 +94,11 @@ fun HomeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
     ) {
-        BrandBar(onOpenAddons, onOpenSettings)
-        SearchField(
-            query = state.searchQuery,
-            onChange = viewModel::updateSearchQuery,
-            onSearch = viewModel::performSearch
-        )
+        if (searchMode) {
+            Spacer(Modifier.statusBarsPadding().height(12.dp))
+            SearchField(state.searchQuery, viewModel::updateSearchQuery, viewModel::performSearch)
+        }
 
         val query = state.searchQuery.trim()
         when {
@@ -111,8 +107,7 @@ fun HomeScreen(
             query.isNotEmpty() && state.searchResults.isNotEmpty() -> {
                 LazyVerticalGrid(
                     columns = GridCells.Adaptive(minSize = 108.dp),
-                    modifier = Modifier.navigationBarsPadding(),
-                    contentPadding = PaddingValues(16.dp),
+                    contentPadding = PaddingValues(16.dp, 16.dp, 16.dp, 110.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -127,11 +122,13 @@ fun HomeScreen(
             query.isNotEmpty() && query == state.searchedQuery ->
                 EmptyState("No results", "Nothing found for \"$query\". Try another title.")
 
+            searchMode -> EmptyState("Search", "Type a movie or series name.")
+
             state.isLoadingAddons -> Loading()
 
             state.catalogs.isEmpty() -> EmptyState(
                 title = state.errorMessage ?: "Your cinema is empty",
-                subtitle = "Tap the Addons icon above to install a Stremio addon."
+                subtitle = "Open Settings, then Plugins and addons."
             )
 
             else -> {
@@ -142,7 +139,7 @@ fun HomeScreen(
 
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(top = 12.dp, bottom = 48.dp),
+                    contentPadding = PaddingValues(bottom = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
                     if (featuredRow != null) {
@@ -179,26 +176,6 @@ fun HomeScreen(
 @Composable
 private fun Loading() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-}
-
-@Composable
-private fun BrandBar(onOpenAddons: () -> Unit, onOpenSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "STREMIO",
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Black,
-            fontSize = 22.sp,
-            letterSpacing = 4.sp,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f)
-        )
-        IconButton(onClick = onOpenAddons) { Icon(Icons.Default.Extension, contentDescription = "Addons") }
-        IconButton(onClick = onOpenSettings) { Icon(Icons.Default.Settings, contentDescription = "Settings") }
-    }
 }
 
 @Composable
@@ -241,15 +218,14 @@ private fun HeroPager(items: List<MetaPreview>, onClick: (MetaPreview) -> Unit) 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         HorizontalPager(
             state = pagerState,
-            contentPadding = PaddingValues(horizontal = 24.dp),
-            pageSpacing = 12.dp
+            pageSpacing = 0.dp
         ) { page ->
             val meta = items[page]
-            val shape = RoundedCornerShape(22.dp)
+            val shape = RoundedCornerShape(bottomStart = 32.dp, bottomEnd = 32.dp)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(440.dp)
+                    .height(580.dp)
                     .clip(shape)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
                     .clickable { onClick(meta) }
@@ -263,7 +239,9 @@ private fun HeroPager(items: List<MetaPreview>, onClick: (MetaPreview) -> Unit) 
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0.4f to Color.Transparent,
+                            0f to Color.Black.copy(alpha = 0.45f),
+                            0.2f to Color.Transparent,
+                            0.5f to Color.Transparent,
                             0.75f to Color.Black.copy(alpha = 0.75f),
                             1f to Color.Black.copy(alpha = 0.96f)
                         )

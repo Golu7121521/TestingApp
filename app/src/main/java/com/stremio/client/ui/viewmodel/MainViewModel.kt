@@ -1,5 +1,6 @@
 package com.stremio.client.ui.viewmodel
 
+import kotlinx.coroutines.Job
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -108,6 +109,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = stremioRepository.fetchCatalog(item.addonBaseUrl, item.catalog.type, item.catalog.id)
             val row = CatalogRowState(items = result.getOrNull(), failed = result.isFailure)
             _catalogRows.update { it + (key to row) }
+            row.items?.let { items ->
+                val arted = tmdbRepository.withPosters(items.take(20)) + items.drop(20)
+                _catalogRows.update { it + (key to row.copy(items = arted)) }
+            }
         }
     }
 
@@ -135,6 +140,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             fileIdx = fileIdx,
             headers = headers
         )
+    }
+
+    private val libraryPrefs = application.getSharedPreferences("library", 0)
+    private val _library = MutableStateFlow(
+        libraryPrefs.getStringSet("items", emptySet()).orEmpty().map { it.split("\t") }.filter { it.size == 5 }
+    )
+    /** Each entry: addonBaseUrl, type, id, name, poster */
+    val library: StateFlow<List<List<String>>> = _library.asStateFlow()
+
+    fun toggleLibrary(entry: List<String>) {
+        val list = _library.value
+        _library.value = if (list.any { it[2] == entry[2] }) list.filterNot { it[2] == entry[2] } else list + listOf(entry)
+        libraryPrefs.edit().putStringSet("items", _library.value.map { it.joinToString("\t") }.toSet()).apply()
     }
 
     private var currentResolvedTmdbId: Int? = null
@@ -215,7 +233,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.awaitAll().flatten().distinctBy { it.second.id }
             }
             _homeState.value = _homeState.value.copy(
-                searchResults = results,
+                searchResults = results.map { it.first }.zip(tmdbRepository.withPosters(results.map { it.second })),
                 searchedQuery = query,
                 isSearching = false
             )
@@ -232,7 +250,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             stremioRepository.fetchCatalog(addonBaseUrl, type, catalogId)
                 .onSuccess { metas ->
                     _catalogState.value = _catalogState.value.copy(
-                        items = metas,
+                        items = tmdbRepository.withPosters(metas),
                         isLoading = false
                     )
                 }
@@ -245,8 +263,39 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private val detailCache = mutableMapOf<String, Pair<DetailUiState, Int?>>()
+    private val streamCache = mutableMapOf<String, List<StreamSource>>()
+    private var detailKey: String? = null
+    private var detailJob: Job? = null
+    private var streamJob: Job? = null
+
+    fun reloadStreams(type: String) {
+        val meta = _detailState.value.meta ?: return
+        val target = _detailState.value.selectedEpisodeId ?: meta.id
+        val video = meta.videos.firstOrNull { it.id == target }
+        streamCache.remove(target)
+        _detailState.value = _detailState.value.copy(isLoadingStreams = true, streams = emptyList())
+        streamJob?.cancel()
+        streamJob = viewModelScope.launch { loadStreamsForId(type, target, video?.season, video?.episode) }
+    }
+
     fun loadDetail(addonBaseUrl: String, type: String, id: String) {
-        viewModelScope.launch {
+        val key = "$addonBaseUrl|$type|$id"
+        if (key == detailKey) return
+        // Keep only finished results; an interrupted load starts again
+        detailKey?.let { old ->
+            val st = _detailState.value
+            if (!st.isLoadingMeta && !st.isLoadingStreams) detailCache[old] = st to currentResolvedTmdbId
+        }
+        detailKey = key
+        detailJob?.cancel()
+        streamJob?.cancel()
+        detailCache[key]?.let { (st, tmdb) ->
+            _detailState.value = st
+            currentResolvedTmdbId = tmdb
+            return
+        }
+        detailJob = viewModelScope.launch {
             _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = true)
             currentResolvedTmdbId = null
 
@@ -288,7 +337,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             isLoadingStreams = true,
             streams = emptyList()
         )
-        viewModelScope.launch {
+        streamJob?.cancel()
+        detailJob?.cancel()
+        streamJob = viewModelScope.launch {
             loadStreamsForId(type, episodeId, season, episode)
         }
     }
@@ -299,6 +350,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         season: Int? = null,
         episode: Int? = null
     ) = coroutineScope {
+        streamCache[targetId]?.let {
+            _detailState.value = _detailState.value.copy(streams = it, isLoadingStreams = false)
+            return@coroutineScope
+        }
         val addons = _homeState.value.addons
         val repos = settingsDataStore.pluginReposFlow.first()
         val jsScrapers = repos.flatMap { it.plugins }.filter { it.isJsScraper && it.enabled }
@@ -323,6 +378,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         val combined = stremioDeferred.await() + scraperDeferred.await()
+        if (combined.isNotEmpty()) streamCache[targetId] = combined
         _detailState.value = _detailState.value.copy(
             streams = combined,
             isLoadingStreams = false

@@ -47,7 +47,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     val tmdbApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
-        prefs[TMDB_API_KEY_OVERRIDE]?.takeIf { it.isNotBlank() } ?: BuildConfig.TMDB_API_KEY
+        "bda15b72d8122a53b19ef34ab5f04523"
     }
 
     val streamingServerUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
