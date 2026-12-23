@@ -16,6 +16,7 @@ import com.stremio.client.data.network.NetworkModule
 import com.stremio.client.data.repository.PluginRepoParser
 import com.stremio.client.data.repository.StremioRepository
 import com.stremio.client.data.repository.TmdbRepository
+import com.stremio.client.data.scraper.JsScraperEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -60,6 +61,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val stremioRepository = StremioRepository(NetworkModule.stremioApi)
     private val pluginRepoParser = PluginRepoParser(NetworkModule.stremioApi, stremioRepository)
     private val tmdbRepository = TmdbRepository(NetworkModule.tmdbApi)
+    private val jsScraperEngine = JsScraperEngine(application.applicationContext)
 
     val tmdbApiKey: StateFlow<String> = settingsDataStore.tmdbApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
@@ -84,6 +86,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _addonActionStatus = MutableStateFlow<String?>(null)
     val addonActionStatus: StateFlow<String?> = _addonActionStatus.asStateFlow()
+
+    private var currentResolvedTmdbId: Int? = null
 
     init {
         viewModelScope.launch {
@@ -192,17 +196,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadDetail(addonBaseUrl: String, type: String, id: String) {
         viewModelScope.launch {
             _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = true)
+            currentResolvedTmdbId = null
 
             val metaResult = stremioRepository.fetchMeta(addonBaseUrl, type, id)
             val rawMeta = metaResult.getOrNull() ?: MetaDetail(id = id, type = type, name = id)
             val apiKey = settingsDataStore.tmdbApiKeyFlow.first()
             val enrichedMeta = tmdbRepository.enrichMeta(rawMeta, apiKey)
+            currentResolvedTmdbId = tmdbRepository.resolveTmdbId(enrichedMeta, apiKey)
 
-            val initialStreamTargetId = if (type == "series" && enrichedMeta.videos.isNotEmpty()) {
-                enrichedMeta.videos.first().id
-            } else {
-                id
-            }
+            val firstVideo = if (type == "series" && enrichedMeta.videos.isNotEmpty()) {
+                enrichedMeta.videos.first()
+            } else null
+
+            val initialStreamTargetId = firstVideo?.id ?: id
 
             _detailState.value = _detailState.value.copy(
                 meta = enrichedMeta,
@@ -210,26 +216,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingMeta = false
             )
 
-            loadStreamsForId(type, initialStreamTargetId)
+            loadStreamsForId(
+                type = type,
+                targetId = initialStreamTargetId,
+                season = firstVideo?.season,
+                episode = firstVideo?.episode
+            )
         }
     }
 
     fun selectEpisode(type: String, episodeId: String) {
+        val video = _detailState.value.meta?.videos?.firstOrNull { it.id == episodeId }
+        val parts = episodeId.split(":")
+        val season = video?.season ?: parts.getOrNull(1)?.toIntOrNull()
+        val episode = video?.episode ?: parts.getOrNull(2)?.toIntOrNull()
+
         _detailState.value = _detailState.value.copy(
             selectedEpisodeId = episodeId,
             isLoadingStreams = true,
             streams = emptyList()
         )
         viewModelScope.launch {
-            loadStreamsForId(type, episodeId)
+            loadStreamsForId(type, episodeId, season, episode)
         }
     }
 
-    private suspend fun loadStreamsForId(type: String, targetId: String) {
+    private suspend fun loadStreamsForId(
+        type: String,
+        targetId: String,
+        season: Int? = null,
+        episode: Int? = null
+    ) = coroutineScope {
         val addons = _homeState.value.addons
-        val streams = stremioRepository.fetchStreamsFromAllAddons(addons, type, targetId)
+        val repos = settingsDataStore.pluginReposFlow.first()
+        val jsScrapers = repos.flatMap { it.plugins }.filter { it.isJsScraper && it.enabled }
+        val tmdbId = currentResolvedTmdbId
+
+        val stremioDeferred = async {
+            stremioRepository.fetchStreamsFromAllAddons(addons, type, targetId)
+        }
+
+        val scraperDeferred = async {
+            if (tmdbId != null && jsScrapers.isNotEmpty()) {
+                jsScraperEngine.fetchStreamsFromScrapers(
+                    scrapers = jsScrapers,
+                    tmdbId = tmdbId,
+                    mediaType = type,
+                    season = season,
+                    episode = episode
+                )
+            } else {
+                emptyList()
+            }
+        }
+
+        val combined = stremioDeferred.await() + scraperDeferred.await()
         _detailState.value = _detailState.value.copy(
-            streams = streams,
+            streams = combined,
             isLoadingStreams = false
         )
     }
@@ -241,7 +284,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         viewModelScope.launch {
-            _addonActionStatus.value = "Fetching & scanning manifest / linked repos..."
+            _addonActionStatus.value = "Fetching & scanning manifest / providers..."
             val result = pluginRepoParser.importFromUrl(trimmed)
             result.onSuccess { importResult ->
                 when (importResult) {
@@ -278,6 +321,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsDataStore.removePluginRepo(repoUrl)
             _addonActionStatus.value = "Plugin repository removed."
+        }
+    }
+
+    fun togglePluginEnabled(repoUrl: String, pluginUrl: String, enabled: Boolean) {
+        viewModelScope.launch {
+            settingsDataStore.togglePluginEnabled(repoUrl, pluginUrl, enabled)
         }
     }
 

@@ -11,6 +11,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 
@@ -30,13 +31,20 @@ class PluginRepoParser(
         ) {
             cleaned = "https://$cleaned"
         }
-        // Convert github.com/user/repo/blob/branch/path -> raw.githubusercontent.com/user/repo/branch/path
         if (cleaned.contains("github.com/", ignoreCase = true) && cleaned.contains("/blob/")) {
             cleaned = cleaned
                 .replace("https://github.com/", "https://raw.githubusercontent.com/", ignoreCase = true)
                 .replace("/blob/", "/")
         }
         return cleaned
+    }
+
+    private fun resolveRelativeUrl(manifestUrl: String, relativeOrAbsolute: String): String {
+        val trimmed = relativeOrAbsolute.trim()
+        if (trimmed.isBlank()) return ""
+        if (isHttpLike(trimmed)) return normalizeGithubRawUrl(trimmed)
+        val baseDir = manifestUrl.substringBeforeLast("/", manifestUrl)
+        return "$baseDir/${trimmed.trimStart('/')}"
     }
 
     suspend fun importFromUrl(rawUrl: String): Result<AddonImportResult> = runCatching {
@@ -54,7 +62,7 @@ class PluginRepoParser(
             )
         }
 
-        // Case 2: Multi-addon bundle, GitHub plugin repo, or CloudStream-style manifest
+        // Case 2: Multi-addon bundle, JS scraper manifest (Community-Providers), or plugin repo
         val discoveredAddons = mutableListOf<InstalledAddon>()
         val discoveredRepos = mutableListOf<InstalledPluginRepo>()
         val visited = mutableSetOf<String>()
@@ -72,13 +80,18 @@ class PluginRepoParser(
         val uniqueRepos = discoveredRepos.distinctBy { it.repoUrl }
 
         if (uniqueAddons.isEmpty() && uniqueRepos.isEmpty()) {
-            error("No valid Stremio addons or plugin repositories found in this manifest.")
+            error("No valid Stremio addons or scraper repositories found in this manifest.")
         }
 
         val totalPlugins = uniqueRepos.sumOf { it.plugins.size }
+        val jsScrapers = uniqueRepos.sumOf { repo -> repo.plugins.count { it.isJsScraper } }
         val summaryParts = buildList {
             if (uniqueAddons.isNotEmpty()) add("${uniqueAddons.size} Stremio addon(s)")
-            if (uniqueRepos.isNotEmpty()) add("${uniqueRepos.size} plugin repo(s) ($totalPlugins plugins)")
+            if (jsScrapers > 0) {
+                add("$jsScrapers executable JS scraper(s)")
+            } else if (uniqueRepos.isNotEmpty()) {
+                add("${uniqueRepos.size} repo(s) ($totalPlugins plugins)")
+            }
         }
 
         AddonImportResult.BulkImport(
@@ -105,7 +118,9 @@ class PluginRepoParser(
         val hasId = obj["id"]?.let { it is JsonPrimitive && !it.contentOrNull.isNullOrBlank() } == true
         val hasResources = obj["resources"] is JsonArray
         val hasCatalogs = obj["catalogs"] is JsonArray
-        val hasPluginLists = obj["pluginLists"] is JsonArray || obj["plugins"] is JsonArray
+        val hasPluginLists = obj["pluginLists"] is JsonArray ||
+            obj["plugins"] is JsonArray ||
+            obj["scrapers"] is JsonArray
         return hasId && (hasResources || hasCatalogs) && !hasPluginLists
     }
 
@@ -145,8 +160,8 @@ class PluginRepoParser(
                 val directPlugins = mutableListOf<RepoPluginItem>()
 
                 val listKeys = listOf(
-                    "pluginLists", "repositories", "repos", "addons",
-                    "manifests", "plugins", "sources", "scrapers", "extensions", "urls"
+                    "scrapers", "pluginLists", "repositories", "repos", "addons",
+                    "manifests", "plugins", "sources", "extensions", "urls"
                 )
 
                 for (key in listKeys) {
@@ -162,6 +177,7 @@ class PluginRepoParser(
 
                             is JsonObject -> {
                                 extractObjectEntry(
+                                    manifestUrl = url,
                                     item = item,
                                     linkedUrls = linkedUrls,
                                     directPlugins = directPlugins,
@@ -174,7 +190,6 @@ class PluginRepoParser(
                     }
                 }
 
-                // Follow linked JSON URLs (sub-repos, pluginLists, Stremio addon manifests)
                 val subPlugins = mutableListOf<RepoPluginItem>()
                 for (link in linkedUrls.distinct()) {
                     if (link in visited) continue
@@ -182,10 +197,9 @@ class PluginRepoParser(
                     val subElement = runCatching { json.parseToJsonElement(subText) }.getOrNull() ?: continue
 
                     if (subElement is JsonArray) {
-                        // Likely a plugins.json or addon array
                         val arrayPlugins = mutableListOf<RepoPluginItem>()
                         val nestedLinks = mutableListOf<String>()
-                        parseJsonArray(subElement, nestedLinks, arrayPlugins, discoveredAddons)
+                        parseJsonArray(link, subElement, nestedLinks, arrayPlugins, discoveredAddons)
                         subPlugins.addAll(arrayPlugins)
                         for (nested in nestedLinks.distinct()) {
                             val nestedText = runCatching { api.getRawText(nested).use { it.string() } }.getOrNull() ?: continue
@@ -198,13 +212,15 @@ class PluginRepoParser(
                 }
 
                 val allPlugins = (directPlugins + subPlugins).distinctBy { it.url.ifBlank { it.name } }
+                val resolvedSourceUrls = (linkedUrls + allPlugins.mapNotNull { it.url.takeIf { u -> u.isNotBlank() } }).distinct()
+
                 if (allPlugins.isNotEmpty() || linkedUrls.isNotEmpty()) {
                     discoveredRepos.add(
                         InstalledPluginRepo(
                             repoUrl = url,
                             name = repoName,
                             description = repoDesc,
-                            linkedRepoUrls = linkedUrls.distinct(),
+                            linkedRepoUrls = resolvedSourceUrls,
                             plugins = allPlugins
                         )
                     )
@@ -214,7 +230,7 @@ class PluginRepoParser(
             is JsonArray -> {
                 val linkedUrls = mutableListOf<String>()
                 val directPlugins = mutableListOf<RepoPluginItem>()
-                parseJsonArray(element, linkedUrls, directPlugins, discoveredAddons)
+                parseJsonArray(url, element, linkedUrls, directPlugins, discoveredAddons)
 
                 for (link in linkedUrls.distinct()) {
                     if (link in visited) continue
@@ -224,10 +240,12 @@ class PluginRepoParser(
                 }
 
                 if (directPlugins.isNotEmpty()) {
+                    val resolvedSourceUrls = directPlugins.mapNotNull { it.url.takeIf { u -> u.isNotBlank() } }.distinct()
                     discoveredRepos.add(
                         InstalledPluginRepo(
                             repoUrl = url,
                             name = url.substringAfterLast("/").removeSuffix(".json").ifBlank { "Plugin List" },
+                            linkedRepoUrls = resolvedSourceUrls,
                             plugins = directPlugins.distinctBy { it.url.ifBlank { it.name } }
                         )
                     )
@@ -239,6 +257,7 @@ class PluginRepoParser(
     }
 
     private fun parseJsonArray(
+        manifestUrl: String,
         arr: JsonArray,
         linkedUrls: MutableList<String>,
         directPlugins: MutableList<RepoPluginItem>,
@@ -254,7 +273,7 @@ class PluginRepoParser(
                 }
 
                 is JsonObject -> {
-                    extractObjectEntry(item, linkedUrls, directPlugins, discoveredAddons)
+                    extractObjectEntry(manifestUrl, item, linkedUrls, directPlugins, discoveredAddons)
                 }
 
                 else -> Unit
@@ -263,12 +282,12 @@ class PluginRepoParser(
     }
 
     private fun extractObjectEntry(
+        manifestUrl: String,
         item: JsonObject,
         linkedUrls: MutableList<String>,
         directPlugins: MutableList<RepoPluginItem>,
         discoveredAddons: MutableList<InstalledAddon>
     ) {
-        // Stremio transportUrl + embedded manifest format
         val transportUrl = item.stringField("transportUrl") ?: item.stringField("manifestUrl")
         val embeddedManifest = item["manifest"] as? JsonObject
         if (!transportUrl.isNullOrBlank() && embeddedManifest != null && isStremioManifest(embeddedManifest)) {
@@ -282,39 +301,55 @@ class PluginRepoParser(
             return
         }
 
-        val itemUrl = transportUrl ?: item.stringField("url") ?: item.stringField("link") ?: ""
-        val normalizedItemUrl = if (itemUrl.isNotBlank() && isHttpLike(itemUrl)) {
-            normalizeGithubRawUrl(itemUrl)
-        } else {
-            itemUrl
-        }
+        val filename = item.stringField("filename").orEmpty()
+        val rawUrl = transportUrl ?: item.stringField("url") ?: item.stringField("link") ?: filename
+        val resolvedUrl = resolveRelativeUrl(manifestUrl, rawUrl)
 
-        // If it points to another JSON manifest/repo, follow it
-        if (normalizedItemUrl.endsWith(".json", ignoreCase = true)) {
-            linkedUrls.add(normalizedItemUrl)
+        if (resolvedUrl.endsWith(".json", ignoreCase = true)) {
+            linkedUrls.add(resolvedUrl)
             return
         }
 
+        val isJsScraper = resolvedUrl.endsWith(".js", ignoreCase = true) ||
+            filename.endsWith(".js", ignoreCase = true)
+
+        val id = item.stringField("id").orEmpty()
         val name = item.stringField("name")
             ?: item.stringField("internalName")
             ?: item.stringField("title")
-            ?: normalizedItemUrl.substringAfterLast("/").ifBlank { "Unnamed Plugin" }
+            ?: resolvedUrl.substringAfterLast("/").ifBlank { "Unnamed Plugin" }
 
-        val tvTypes = (item["tvTypes"] as? JsonArray)
+        val tvTypes = (item["supportedTypes"] as? JsonArray ?: item["tvTypes"] as? JsonArray)
             ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             ?: emptyList()
 
+        val formats = (item["formats"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: emptyList()
+
+        val languages = (item["contentLanguage"] as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?.joinToString(", ")
+            ?: item.stringField("language").orEmpty()
+
+        val enabled = (item["enabled"] as? JsonPrimitive)?.booleanOrNull ?: true
+
         directPlugins.add(
             RepoPluginItem(
+                id = id.ifBlank { name.lowercase().replace(" ", "_") },
                 name = name,
                 internalName = item.stringField("internalName").orEmpty(),
-                url = normalizedItemUrl,
+                url = resolvedUrl,
+                filename = filename,
                 description = item.stringField("description").orEmpty(),
                 version = item.stringField("version").orEmpty(),
-                language = item.stringField("language").orEmpty(),
+                language = languages,
                 tvTypes = tvTypes,
-                iconUrl = item.stringField("iconUrl"),
-                isStremioAddon = normalizedItemUrl.endsWith("/manifest.json", ignoreCase = true)
+                formats = formats,
+                iconUrl = item.stringField("logo") ?: item.stringField("iconUrl"),
+                isStremioAddon = resolvedUrl.endsWith("/manifest.json", ignoreCase = true),
+                isJsScraper = isJsScraper,
+                enabled = enabled
             )
         )
     }

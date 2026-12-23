@@ -29,6 +29,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -78,13 +79,13 @@ fun AddonManagerScreen(
         ) {
             item {
                 Text(
-                    text = "Install Addon or Repository",
+                    text = "Install Addon or JS Scraper Repo",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Supports Stremio manifests, GitHub raw repo manifests, and multi-addon bundles.",
+                    text = "Supports Stremio manifests, GitHub JS scraper repos (Community-Providers), and multi-addon bundles.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -182,7 +183,7 @@ fun AddonManagerScreen(
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        text = "Linked Plugin Repositories (${pluginRepos.size})",
+                        text = "Installed Scraper Repositories (${pluginRepos.size})",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -191,7 +192,10 @@ fun AddonManagerScreen(
                 items(pluginRepos, key = { it.repoUrl }) { repo ->
                     PluginRepoCard(
                         repo = repo,
-                        onRemove = { viewModel.removePluginRepo(repo.repoUrl) }
+                        onRemove = { viewModel.removePluginRepo(repo.repoUrl) },
+                        onTogglePlugin = { pluginUrl, enabled ->
+                            viewModel.togglePluginEnabled(repo.repoUrl, pluginUrl, enabled)
+                        }
                     )
                 }
             }
@@ -202,9 +206,12 @@ fun AddonManagerScreen(
 @Composable
 private fun PluginRepoCard(
     repo: InstalledPluginRepo,
-    onRemove: () -> Unit
+    onRemove: () -> Unit,
+    onTogglePlugin: (pluginUrl: String, enabled: Boolean) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    val enabledCount = repo.plugins.count { it.enabled }
+    val jsCount = repo.plugins.count { it.isJsScraper }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -229,7 +236,11 @@ private fun PluginRepoCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "${repo.plugins.size} plugins • ${repo.linkedRepoUrls.size} linked sources",
+                        text = if (jsCount > 0) {
+                            "$enabledCount / $jsCount JS scrapers active"
+                        } else {
+                            "${repo.plugins.size} plugins • ${repo.linkedRepoUrls.size} sources"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.secondary
                     )
@@ -260,34 +271,47 @@ private fun PluginRepoCard(
                 Spacer(modifier = Modifier.height(8.dp))
                 HorizontalDivider()
                 Spacer(modifier = Modifier.height(8.dp))
-                repo.plugins.take(30).forEach { plugin ->
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        val metaTag = listOfNotNull(
-                            plugin.language.takeIf { it.isNotBlank() },
-                            plugin.tvTypes.takeIf { it.isNotEmpty() }?.joinToString("/")
-                        ).joinToString(" • ")
-                        Text(
-                            text = plugin.name + if (metaTag.isNotBlank()) " ($metaTag)" else "",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        if (plugin.description.isNotBlank()) {
+                repo.plugins.forEach { plugin ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            val metaTag = listOfNotNull(
+                                plugin.tvTypes.takeIf { it.isNotEmpty() }?.joinToString("/"),
+                                plugin.formats.takeIf { it.isNotEmpty() }?.joinToString(",")
+                            ).joinToString(" • ")
                             Text(
-                                text = plugin.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = plugin.name + if (plugin.version.isNotBlank()) " v${plugin.version}" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium
+                            )
+                            if (metaTag.isNotBlank()) {
+                                Text(
+                                    text = metaTag,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                            if (plugin.description.isNotBlank()) {
+                                Text(
+                                    text = plugin.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        if (plugin.isJsScraper) {
+                            Switch(
+                                checked = plugin.enabled,
+                                onCheckedChange = { onTogglePlugin(plugin.url, it) }
                             )
                         }
                     }
-                }
-                if (repo.plugins.size > 30) {
-                    Text(
-                        text = "...and ${repo.plugins.size - 30} more plugins",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

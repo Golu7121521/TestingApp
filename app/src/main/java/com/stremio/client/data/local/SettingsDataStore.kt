@@ -99,6 +99,28 @@ class SettingsDataStore(private val context: Context) {
         }
     }
 
+
+    suspend fun togglePluginEnabled(repoUrl: String, pluginUrl: String, enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            val existing = prefs[PLUGIN_REPOS_JSON_KEY]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { NetworkModule.json.decodeFromString<List<InstalledPluginRepo>>(it) }.getOrNull() }
+                ?: emptyList()
+            val updated = existing.map { repo ->
+                if (repo.repoUrl == repoUrl) {
+                    repo.copy(
+                        plugins = repo.plugins.map { plugin ->
+                            if (plugin.url == pluginUrl) plugin.copy(enabled = enabled) else plugin
+                        }
+                    )
+                } else {
+                    repo
+                }
+            }
+            prefs[PLUGIN_REPOS_JSON_KEY] = NetworkModule.json.encodeToString(updated)
+        }
+    }
+
     suspend fun setTmdbApiKey(apiKey: String) {
         context.dataStore.edit { prefs ->
             val trimmed = apiKey.trim()

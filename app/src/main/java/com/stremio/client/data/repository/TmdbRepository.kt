@@ -5,6 +5,28 @@ import com.stremio.client.data.network.TmdbApi
 
 class TmdbRepository(private val tmdbApi: TmdbApi) {
 
+    suspend fun resolveTmdbId(meta: MetaDetail, apiKey: String): Int? {
+        if (apiKey.isBlank()) return null
+        val baseId = meta.id.substringBefore(":")
+        if (baseId.startsWith("tmdb:")) {
+            return baseId.removePrefix("tmdb:").toIntOrNull()
+        }
+        return runCatching {
+            if (baseId.startsWith("tt")) {
+                val found = tmdbApi.findByExternalId(baseId, apiKey)
+                if (meta.type == "series" || meta.type == "tv") {
+                    found.tvResults.firstOrNull()?.id ?: found.movieResults.firstOrNull()?.id
+                } else {
+                    found.movieResults.firstOrNull()?.id ?: found.tvResults.firstOrNull()?.id
+                }
+            } else if (meta.name.isNotBlank()) {
+                tmdbApi.searchMulti(meta.name, apiKey).results.firstOrNull()?.id
+            } else {
+                null
+            }
+        }.getOrNull()
+    }
+
     suspend fun enrichMeta(meta: MetaDetail, apiKey: String): MetaDetail {
         if (apiKey.isBlank()) return meta
         val needsPoster = meta.poster.isNullOrBlank()
@@ -13,8 +35,9 @@ class TmdbRepository(private val tmdbApi: TmdbApi) {
         if (!needsPoster && !needsDescription && !needsBackground) return meta
 
         return runCatching {
-            val tmdbItem = if (meta.id.startsWith("tt")) {
-                val found = tmdbApi.findByExternalId(meta.id, apiKey)
+            val baseId = meta.id.substringBefore(":")
+            val tmdbItem = if (baseId.startsWith("tt")) {
+                val found = tmdbApi.findByExternalId(baseId, apiKey)
                 found.movieResults.firstOrNull() ?: found.tvResults.firstOrNull()
             } else if (meta.name.isNotBlank()) {
                 tmdbApi.searchMulti(meta.name, apiKey).results.firstOrNull()
