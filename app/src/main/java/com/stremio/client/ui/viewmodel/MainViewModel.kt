@@ -5,12 +5,15 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.Coil
 import com.stremio.client.data.local.SettingsDataStore
+import com.stremio.client.data.model.AddonImportResult
 import com.stremio.client.data.model.CatalogCardItem
 import com.stremio.client.data.model.InstalledAddon
+import com.stremio.client.data.model.InstalledPluginRepo
 import com.stremio.client.data.model.MetaDetail
 import com.stremio.client.data.model.MetaPreview
 import com.stremio.client.data.model.StreamSource
 import com.stremio.client.data.network.NetworkModule
+import com.stremio.client.data.repository.PluginRepoParser
 import com.stremio.client.data.repository.StremioRepository
 import com.stremio.client.data.repository.TmdbRepository
 import kotlinx.coroutines.async
@@ -55,6 +58,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val settingsDataStore = SettingsDataStore(application)
     private val stremioRepository = StremioRepository(NetworkModule.stremioApi)
+    private val pluginRepoParser = PluginRepoParser(NetworkModule.stremioApi, stremioRepository)
     private val tmdbRepository = TmdbRepository(NetworkModule.tmdbApi)
 
     val tmdbApiKey: StateFlow<String> = settingsDataStore.tmdbApiKeyFlow
@@ -64,6 +68,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val addonUrls: StateFlow<List<String>> = settingsDataStore.addonUrlsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pluginRepos: StateFlow<List<InstalledPluginRepo>> = settingsDataStore.pluginReposFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _homeState = MutableStateFlow(HomeUiState(isLoadingAddons = true))
@@ -230,17 +237,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun addAddon(rawUrl: String) {
         val trimmed = rawUrl.trim()
         if (trimmed.isBlank()) {
-            _addonActionStatus.value = "Please enter a valid addon URL."
+            _addonActionStatus.value = "Please enter a valid addon or repository manifest URL."
             return
         }
         viewModelScope.launch {
-            _addonActionStatus.value = "Verifying addon manifest..."
-            val result = stremioRepository.fetchManifest(trimmed)
-            result.onSuccess { addon ->
-                settingsDataStore.addAddonUrl(addon.manifestUrl)
-                _addonActionStatus.value = "Installed ${addon.manifest.name} (v${addon.manifest.version})"
+            _addonActionStatus.value = "Fetching & scanning manifest / linked repos..."
+            val result = pluginRepoParser.importFromUrl(trimmed)
+            result.onSuccess { importResult ->
+                when (importResult) {
+                    is AddonImportResult.SingleStremioAddon -> {
+                        val addon = importResult.addon
+                        settingsDataStore.addAddonUrl(addon.manifestUrl)
+                        _addonActionStatus.value = "Installed ${addon.manifest.name} (v${addon.manifest.version})"
+                    }
+
+                    is AddonImportResult.BulkImport -> {
+                        if (importResult.stremioAddons.isNotEmpty()) {
+                            settingsDataStore.addAddonUrls(importResult.stremioAddons.map { it.manifestUrl })
+                        }
+                        if (importResult.pluginRepos.isNotEmpty()) {
+                            settingsDataStore.addPluginRepos(importResult.pluginRepos)
+                        }
+                        _addonActionStatus.value = importResult.summary
+                    }
+                }
             }.onFailure { err ->
-                _addonActionStatus.value = "Failed to install addon: ${err.message ?: "Invalid manifest"}"
+                _addonActionStatus.value = "Failed to install: ${err.message ?: "Invalid manifest"}"
             }
         }
     }
@@ -249,6 +271,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             settingsDataStore.removeAddonUrl(manifestUrl)
             _addonActionStatus.value = "Addon removed."
+        }
+    }
+
+    fun removePluginRepo(repoUrl: String) {
+        viewModelScope.launch {
+            settingsDataStore.removePluginRepo(repoUrl)
+            _addonActionStatus.value = "Plugin repository removed."
         }
     }
 
