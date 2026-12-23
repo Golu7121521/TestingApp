@@ -11,10 +11,12 @@ import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -186,9 +188,26 @@ class PlayerActivity : AppCompatActivity() {
                                 if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
                         }
 
+                        private var formatRetry = 0
+
                         override fun onPlayerError(error: PlaybackException) {
-                            val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Source error"
-                            showErrorDialog("Playback Error", causeMsg)
+                            // URL mein .m3u8/.mpd na ho to HLS/DASH pehchana nahi jaata, isliye dobara try
+                            if (error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED && formatRetry < 2) {
+                                val mime = if (formatRetry == 0) MimeTypes.APPLICATION_M3U8 else MimeTypes.APPLICATION_MPD
+                                formatRetry++
+                                exo.setMediaItem(MediaItem.Builder().setUri(streamUrl).setMimeType(mime).build())
+                                exo.prepare()
+                                return
+                            }
+                            val code = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                            val msg = when {
+                                code == 403 -> "Server ne access mana kar diya (403). Link expire ya block ho sakta hai. Dusra source chuno."
+                                code != null && code >= 500 -> "Source ka server kharab hai ($code). Dusra source chuno."
+                                formatRetry >= 2 -> "Is link se playable video nahi mil raha. Dusra source chuno."
+                                error.errorCode in 4000..4999 -> "Phone ye video format decode nahi kar paa raha (${error.errorCodeName}). 1080p ya 720p H.264 source chuno."
+                                else -> "${error.errorCodeName}: ${error.cause?.localizedMessage ?: error.localizedMessage}"
+                            }
+                            showErrorDialog("Playback Error", msg)
                         }
                     })
                     exo.prepare()

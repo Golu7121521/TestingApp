@@ -246,7 +246,7 @@ object StreamAddonEngine {
             }
 
             // Sort: Direct HTTP streams first, then P2P streams by highest seeders
-            allStreams.sortedWith(compareBy<StreamSource> { it.isP2p }.thenByDescending { it.seeders })
+            allStreams.sortedWith(compareBy<StreamSource> { it.quality == "4K" }.thenBy { it.isP2p }.thenByDescending { it.seeders })
         }
 
     private fun detectQuality(text: String): String {
