@@ -18,6 +18,7 @@ class SettingsDataStore(private val context: Context) {
     companion object {
         private val ADDON_URLS_KEY = stringSetPreferencesKey("installed_addon_urls")
         private val TMDB_API_KEY_OVERRIDE = stringPreferencesKey("tmdb_api_key_override")
+        private val STREAMING_SERVER_URL_KEY = stringPreferencesKey("streaming_server_url")
         val DEFAULT_ADDONS = setOf("https://v3-cinemeta.strem.io/manifest.json")
     }
 
@@ -32,6 +33,10 @@ class SettingsDataStore(private val context: Context) {
 
     val tmdbApiKeyFlow: Flow<String> = context.dataStore.data.map { prefs ->
         prefs[TMDB_API_KEY_OVERRIDE]?.takeIf { it.isNotBlank() } ?: BuildConfig.TMDB_API_KEY
+    }
+
+    val streamingServerUrlFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[STREAMING_SERVER_URL_KEY].orEmpty()
     }
 
     suspend fun addAddonUrl(manifestUrl: String) {
@@ -55,6 +60,17 @@ class SettingsDataStore(private val context: Context) {
                 prefs.remove(TMDB_API_KEY_OVERRIDE)
             } else {
                 prefs[TMDB_API_KEY_OVERRIDE] = trimmed
+            }
+        }
+    }
+
+    suspend fun setStreamingServerUrl(url: String) {
+        context.dataStore.edit { prefs ->
+            val trimmed = url.trim().trimEnd('/')
+            if (trimmed.isBlank()) {
+                prefs.remove(STREAMING_SERVER_URL_KEY)
+            } else {
+                prefs[STREAMING_SERVER_URL_KEY] = trimmed
             }
         }
     }

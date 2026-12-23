@@ -6,7 +6,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -39,12 +41,20 @@ fun SettingsScreen(
     onBack: () -> Unit
 ) {
     val savedKey by viewModel.tmdbApiKey.collectAsState()
+    val savedServerUrl by viewModel.streamingServerUrl.collectAsState()
     var apiKeyInput by remember { mutableStateOf(savedKey) }
+    var serverUrlInput by remember { mutableStateOf(savedServerUrl) }
     var feedbackMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(savedKey) {
         if (apiKeyInput.isBlank() && savedKey.isNotBlank()) {
             apiKeyInput = savedKey
+        }
+    }
+
+    LaunchedEffect(savedServerUrl) {
+        if (serverUrlInput.isBlank() && savedServerUrl.isNotBlank()) {
+            serverUrlInput = savedServerUrl
         }
     }
 
@@ -64,6 +74,7 @@ fun SettingsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp)
         ) {
             Text(
@@ -96,6 +107,42 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Save API Key")
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+            HorizontalDivider()
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "Torrent Streaming Server (Optional)",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "For Torrentio infoHash streams: enter a Stremio streaming server URL (e.g. http://127.0.0.1:11470) to play in-app, or leave blank to open magnet links in an external app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            OutlinedTextField(
+                value = serverUrlInput,
+                onValueChange = { serverUrlInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Streaming Server URL") },
+                placeholder = { Text("http://127.0.0.1:11470") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp)
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = {
+                    viewModel.saveStreamingServerUrl(serverUrlInput)
+                    feedbackMessage = "Streaming server URL saved."
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Save Streaming Server")
             }
 
             Spacer(modifier = Modifier.height(24.dp))

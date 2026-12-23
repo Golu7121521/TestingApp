@@ -60,6 +60,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tmdbApiKey: StateFlow<String> = settingsDataStore.tmdbApiKeyFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
+    val streamingServerUrl: StateFlow<String> = settingsDataStore.streamingServerUrlFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
     val addonUrls: StateFlow<List<String>> = settingsDataStore.addonUrlsFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
@@ -256,6 +259,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun saveTmdbApiKey(apiKey: String) {
         viewModelScope.launch {
             settingsDataStore.setTmdbApiKey(apiKey)
+        }
+    }
+
+    fun saveStreamingServerUrl(url: String) {
+        viewModelScope.launch {
+            settingsDataStore.setStreamingServerUrl(url)
         }
     }
 

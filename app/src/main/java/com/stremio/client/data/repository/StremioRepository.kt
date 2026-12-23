@@ -16,20 +16,20 @@ class StremioRepository(private val api: StremioApi) {
 
     fun normalizeAddonBaseUrl(rawUrl: String): String {
         var cleaned = rawUrl.trim()
-        if (cleaned.startsWith("stremio://")) {
-            cleaned = "https://" + cleaned.removePrefix("stremio://")
+        if (cleaned.startsWith("stremio://", ignoreCase = true)) {
+            cleaned = "https://" + cleaned.substring("stremio://".length)
         }
-        if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
+        if (!cleaned.startsWith("http://", ignoreCase = true) &&
+            !cleaned.startsWith("https://", ignoreCase = true)
+        ) {
             cleaned = "https://$cleaned"
         }
-        if (cleaned.endsWith("/manifest.json", ignoreCase = true)) {
-            cleaned = cleaned.dropLast("/manifest.json".length)
+        // Strip query string if any (manifest.json rarely needs query params, keep path config)
+        val manifestIdx = cleaned.indexOf("/manifest.json", ignoreCase = true)
+        if (manifestIdx != -1) {
+            cleaned = cleaned.substring(0, manifestIdx)
         }
         return cleaned.trimEnd('/')
-    }
-
-    fun buildManifestUrl(rawUrl: String): String {
-        return "${normalizeAddonBaseUrl(rawUrl)}/manifest.json"
     }
 
     suspend fun fetchManifest(rawUrl: String): Result<InstalledAddon> = runCatching {
@@ -86,7 +86,7 @@ class StremioRepository(private val api: StremioApi) {
         type: String,
         id: String
     ): List<StreamSource> = coroutineScope {
-        val streamAddons = addons.filter { it.manifest.hasResource("stream") }
+        val streamAddons = addons.filter { it.manifest.supportsStreamFor(type, id) }
         streamAddons.map { addon ->
             async {
                 val streams = fetchStreams(addon.baseUrl, type, id).getOrDefault(emptyList())

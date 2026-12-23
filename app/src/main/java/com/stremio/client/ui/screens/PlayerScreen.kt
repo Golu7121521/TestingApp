@@ -1,26 +1,38 @@
 package com.stremio.client.ui.screens
 
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.net.Uri
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -31,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,10 +53,28 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.PlayerView
+import com.stremio.client.data.network.NetworkModule
+
+private data class AudioTrackOption(
+    val group: Tracks.Group,
+    val trackIndex: Int,
+    val label: String,
+    val isSupported: Boolean,
+    val isSelected: Boolean
+)
 
 @OptIn(UnstableApi::class)
 @Composable
@@ -56,12 +87,119 @@ fun PlayerScreen(
     val activity = context as? Activity
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLandscapeFullscreen by remember { mutableStateOf(true) }
+    var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
+    var showAudioDialog by remember { mutableStateOf(false) }
+    var audioUnsupportedWarning by remember { mutableStateOf(false) }
+
+    val trackSelector = remember {
+        DefaultTrackSelector(context).apply {
+            setParameters(
+                buildUponParameters()
+                    .setExceedAudioConstraintsIfNecessary(true)
+                    .setExceedRendererCapabilitiesIfNecessary(true)
+                    .setAllowAudioMixedMimeTypeAdaptiveness(true)
+                    .setAllowAudioMixedSampleRateAdaptiveness(true)
+                    .setAllowAudioMixedChannelCountAdaptiveness(true)
+            )
+        }
+    }
 
     val exoPlayer = remember(streamUrl) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(streamUrl))
-            prepare()
-            playWhenReady = true
+        val renderersFactory = DefaultRenderersFactory(context).apply {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            setEnableDecoderFallback(true)
+            setEnableAudioFloatOutput(false)
+        }
+
+        val dataSourceFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+            .setUserAgent(NetworkModule.DEFAULT_USER_AGENT)
+
+        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+
+        val audioAttributes = AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .build()
+
+        ExoPlayer.Builder(context, renderersFactory)
+            .setTrackSelector(trackSelector)
+            .setMediaSourceFactory(mediaSourceFactory)
+            .build()
+            .apply {
+                setAudioAttributes(audioAttributes, true)
+                setHandleAudioBecomingNoisy(true)
+                volume = 1.0f
+                setMediaItem(MediaItem.fromUri(streamUrl))
+                prepare()
+                playWhenReady = true
+            }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(tracks: Tracks) {
+                val options = mutableListOf<AudioTrackOption>()
+                var hasSelectedSupportedAudio = false
+
+                for (group in tracks.groups) {
+                    if (group.type == C.TRACK_TYPE_AUDIO) {
+                        for (i in 0 until group.length) {
+                            val format = group.getTrackFormat(i)
+                            val supported = group.isTrackSupported(i)
+                            val selected = group.isTrackSelected(i)
+                            if (selected && supported) {
+                                hasSelectedSupportedAudio = true
+                            }
+                            val lang = format.language?.uppercase() ?: "UND"
+                            val mime = format.sampleMimeType?.substringAfter("/")?.uppercase() ?: "AUDIO"
+                            val ch = if (format.channelCount > 0) "${format.channelCount}ch" else ""
+                            val customLabel = format.label?.takeIf { it.isNotBlank() }
+                            val display = listOfNotNull(
+                                customLabel ?: lang,
+                                mime,
+                                ch.takeIf { it.isNotBlank() },
+                                if (!supported) "(Unsupported)" else null
+                            ).joinToString(" • ")
+
+                            options.add(
+                                AudioTrackOption(
+                                    group = group,
+                                    trackIndex = i,
+                                    label = display,
+                                    isSupported = supported,
+                                    isSelected = selected
+                                )
+                            )
+                        }
+                    }
+                }
+
+                audioTracks = options
+
+                if (options.isNotEmpty() && !hasSelectedSupportedAudio) {
+                    val firstSupported = options.firstOrNull { it.isSupported }
+                    if (firstSupported != null) {
+                        audioUnsupportedWarning = false
+                        trackSelector.setParameters(
+                            trackSelector.buildUponParameters()
+                                .setOverrideForType(
+                                    TrackSelectionOverride(
+                                        firstSupported.group.mediaTrackGroup,
+                                        firstSupported.trackIndex
+                                    )
+                                )
+                        )
+                    } else {
+                        audioUnsupportedWarning = true
+                    }
+                } else {
+                    audioUnsupportedWarning = false
+                }
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            exoPlayer.removeListener(listener)
         }
     }
 
@@ -102,6 +240,17 @@ fun PlayerScreen(
         }
     }
 
+    val openInExternalPlayer = {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(Uri.parse(streamUrl), "video/*")
+        }
+        runCatching {
+            exoPlayer.pause()
+            context.startActivity(Intent.createChooser(intent, "Open in External Player"))
+        }
+        Unit
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -125,7 +274,7 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.45f))
+                .background(Color.Black.copy(alpha = 0.5f))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -145,6 +294,22 @@ fun PlayerScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (audioTracks.isNotEmpty()) {
+                IconButton(onClick = { showAudioDialog = true }) {
+                    Icon(
+                        imageVector = Icons.Default.Audiotrack,
+                        contentDescription = "Audio Tracks",
+                        tint = Color.White
+                    )
+                }
+            }
+            IconButton(onClick = openInExternalPlayer) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = "Open in External Player",
+                    tint = Color.White
+                )
+            }
             IconButton(onClick = { isLandscapeFullscreen = !isLandscapeFullscreen }) {
                 Icon(
                     imageVector = if (isLandscapeFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
@@ -152,6 +317,89 @@ fun PlayerScreen(
                     tint = Color.White
                 )
             }
+        }
+
+        if (audioUnsupportedWarning) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 72.dp, start = 16.dp, end = 16.dp)
+                    .background(Color(0xDD1E1A30), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Audio codec not supported by this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(onClick = openInExternalPlayer) {
+                    Text("Open External")
+                }
+            }
+        }
+
+        if (showAudioDialog) {
+            AlertDialog(
+                onDismissRequest = { showAudioDialog = false },
+                title = { Text("Select Audio Track") },
+                text = {
+                    Column {
+                        audioTracks.forEach { option ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(enabled = option.isSupported) {
+                                        trackSelector.setParameters(
+                                            trackSelector.buildUponParameters()
+                                                .setOverrideForType(
+                                                    TrackSelectionOverride(
+                                                        option.group.mediaTrackGroup,
+                                                        option.trackIndex
+                                                    )
+                                                )
+                                        )
+                                        showAudioDialog = false
+                                    }
+                                    .padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (option.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    color = if (option.isSupported) {
+                                        MaterialTheme.colorScheme.onSurface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                if (option.isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = "Selected",
+                                        tint = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Tip: If a track is marked Unsupported (e.g. DTS/TrueHD), tap the external player icon to open in VLC or MX Player.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showAudioDialog = false }) {
+                        Text("Close")
+                    }
+                }
+            )
         }
     }
 }

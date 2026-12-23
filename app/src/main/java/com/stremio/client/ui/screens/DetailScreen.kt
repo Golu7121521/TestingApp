@@ -1,7 +1,11 @@
 package com.stremio.client.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -61,6 +66,7 @@ fun DetailScreen(
     onPlayStream: (streamUrl: String, title: String) -> Unit
 ) {
     val state by viewModel.detailState.collectAsState()
+    val streamingServerUrl by viewModel.streamingServerUrl.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(addonBaseUrl, type, metaId) {
@@ -213,7 +219,7 @@ fun DetailScreen(
             } else if (state.streams.isEmpty()) {
                 item {
                     Text(
-                        text = "No playable streams found from your installed addons.",
+                        text = "No streams found from your installed addons.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -222,19 +228,55 @@ fun DetailScreen(
                 items(state.streams) { source ->
                     StreamSourceRow(
                         source = source,
+                        hasStreamingServer = streamingServerUrl.isNotBlank(),
                         onClick = {
-                            val directUrl = source.stream.url
-                            val extUrl = source.stream.externalUrl
+                            val stream = source.stream
+                            val displayTitle = meta?.name ?: stream.displayName
                             when {
-                                !directUrl.isNullOrBlank() -> {
-                                    onPlayStream(directUrl, meta?.name ?: source.stream.displayName)
+                                stream.isDirectHttpStream -> {
+                                    onPlayStream(stream.url!!, displayTitle)
                                 }
-                                !extUrl.isNullOrBlank() -> {
-                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(extUrl))
-                                    context.startActivity(intent)
+
+                                stream.isExternalLinkStream -> {
+                                    openExternalUri(context, stream.externalUrl!!)
+                                }
+
+                                stream.isTorrentStream -> {
+                                    val server = streamingServerUrl.trim().trimEnd('/')
+                                    if (server.isNotBlank()) {
+                                        val idx = stream.fileIdx ?: 0
+                                        val serverStreamUrl = "$server/${stream.infoHash}/$idx"
+                                        onPlayStream(serverStreamUrl, displayTitle)
+                                    } else {
+                                        val magnetUri = stream.buildMagnetUri(displayTitle)
+                                        if (magnetUri != null) {
+                                            val launched = openExternalUri(context, magnetUri)
+                                            if (!launched) {
+                                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                clipboard.setPrimaryClip(ClipData.newPlainText("Magnet Link", magnetUri))
+                                                Toast.makeText(
+                                                    context,
+                                                    "Magnet link copied. Install a torrent player or set a Streaming Server URL in Settings.",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                        }
+                        },
+                        onOpenExternal = if (source.stream.isDirectHttpStream) {
+                            {
+                                val intent = Intent(Intent.ACTION_VIEW).apply {
+                                    setDataAndType(Uri.parse(source.stream.url!!), "video/*")
+                                }
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(intent, "Open with External Player"))
+                                }.onFailure {
+                                    openExternalUri(context, source.stream.url!!)
+                                }
+                            }
+                        } else null
                     )
                 }
             }
@@ -242,10 +284,36 @@ fun DetailScreen(
     }
 }
 
+private fun openExternalUri(context: Context, uriString: String): Boolean {
+    return runCatching {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString))
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+
 @Composable
-private fun StreamSourceRow(source: StreamSource, onClick: () -> Unit) {
-    val isPlayable = !source.stream.url.isNullOrBlank() || !source.stream.externalUrl.isNullOrBlank()
-    val isExternalOnly = source.stream.url.isNullOrBlank() && !source.stream.externalUrl.isNullOrBlank()
+private fun StreamSourceRow(
+    source: StreamSource,
+    hasStreamingServer: Boolean,
+    onClick: () -> Unit,
+    onOpenExternal: (() -> Unit)?
+) {
+    val stream = source.stream
+    val isPlayable = stream.isDirectHttpStream || stream.isExternalLinkStream || stream.isTorrentStream
+
+    val icon = when {
+        stream.isDirectHttpStream -> Icons.Default.PlayArrow
+        stream.isTorrentStream -> if (hasStreamingServer) Icons.Default.PlayArrow else Icons.Default.CloudDownload
+        else -> Icons.AutoMirrored.Filled.OpenInNew
+    }
+
+    val badge = when {
+        stream.isDirectHttpStream -> "HTTP"
+        stream.isTorrentStream -> if (hasStreamingServer) "SERVER" else "MAGNET"
+        stream.isExternalLinkStream -> "EXTERNAL"
+        else -> ""
+    }
 
     Card(
         modifier = Modifier
@@ -261,25 +329,34 @@ private fun StreamSourceRow(source: StreamSource, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
-                imageVector = if (isExternalOnly) Icons.AutoMirrored.Filled.OpenInNew else Icons.Default.PlayArrow,
+                imageVector = icon,
                 contentDescription = null,
                 tint = if (isPlayable) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${source.addonName} • ${source.stream.displayName}",
+                    text = "${source.addonName} • ${stream.displayName}" + if (badge.isNotBlank()) " [$badge]" else "",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = if (isPlayable) source.stream.displayDescription else "Unsupported stream format (no HTTP/HLS URL)",
+                    text = stream.displayDescription,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (onOpenExternal != null) {
+                IconButton(onClick = onOpenExternal) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "Open in External Player",
+                        tint = MaterialTheme.colorScheme.secondary
+                    )
+                }
             }
         }
     }

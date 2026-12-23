@@ -1,6 +1,8 @@
 package com.stremio.client.data.model
 
+import android.net.Uri
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -28,6 +30,26 @@ data class AddonManifest(
                 else -> false
             }
         }
+    }
+
+    fun supportsStreamFor(type: String, id: String): Boolean {
+        if (!hasResource("stream")) return false
+        val streamResourceObj = resources.filterIsInstance<JsonObject>().firstOrNull {
+            it["name"]?.jsonPrimitive?.contentOrNull == "stream"
+        }
+        val resourceTypes = (streamResourceObj?.get("types") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: types
+        if (resourceTypes.isNotEmpty() && !resourceTypes.contains(type)) {
+            return false
+        }
+        val prefixes = (streamResourceObj?.get("idPrefixes") as? JsonArray)
+            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+            ?: idPrefixes
+        if (!prefixes.isNullOrEmpty() && prefixes.none { id.startsWith(it) }) {
+            return false
+        }
+        return true
     }
 }
 
@@ -120,23 +142,74 @@ data class StreamResponse(
 )
 
 @Serializable
+data class StreamBehaviorHints(
+    val filename: String? = null,
+    val bingeGroup: String? = null,
+    val notWebReady: Boolean? = null,
+    val proxyHeaders: StreamProxyHeaders? = null
+)
+
+@Serializable
+data class StreamProxyHeaders(
+    val request: Map<String, String> = emptyMap()
+)
+
+@Serializable
 data class StreamItem(
     val name: String? = null,
     val title: String? = null,
     val description: String? = null,
     val url: String? = null,
     val externalUrl: String? = null,
-    val infoHash: String? = null
+    val infoHash: String? = null,
+    val fileIdx: Int? = null,
+    val sources: List<String> = emptyList(),
+    val behaviorHints: StreamBehaviorHints? = null
 ) {
     val displayName: String
-        get() = name?.takeIf { it.isNotBlank() } ?: "Stream"
+        get() = name?.takeIf { it.isNotBlank() }?.replace("\n", " ") ?: "Stream"
 
     val displayDescription: String
         get() = title?.takeIf { it.isNotBlank() }
             ?: description?.takeIf { it.isNotBlank() }
+            ?: behaviorHints?.filename?.takeIf { it.isNotBlank() }
             ?: url
             ?: externalUrl
+            ?: infoHash?.let { "Torrent ($it)" }
             ?: "Direct stream"
+
+    val isDirectHttpStream: Boolean
+        get() = !url.isNullOrBlank()
+
+    val isExternalLinkStream: Boolean
+        get() = url.isNullOrBlank() && !externalUrl.isNullOrBlank()
+
+    val isTorrentStream: Boolean
+        get() = url.isNullOrBlank() && externalUrl.isNullOrBlank() && !infoHash.isNullOrBlank()
+
+    fun buildMagnetUri(fallbackName: String): String? {
+        val hash = infoHash?.takeIf { it.isNotBlank() } ?: return null
+        val dn = behaviorHints?.filename?.takeIf { it.isNotBlank() }
+            ?: title?.lineSequence()?.firstOrNull()?.takeIf { it.isNotBlank() }
+            ?: fallbackName
+        val builder = StringBuilder("magnet:?xt=urn:btih:").append(hash)
+            .append("&dn=").append(Uri.encode(dn))
+
+        val trackers = sources
+            .map { it.removePrefix("tracker:") }
+            .filter { it.startsWith("udp://") || it.startsWith("http://") || it.startsWith("https://") }
+            .ifEmpty {
+                listOf(
+                    "udp://tracker.opentrackr.org:1337/announce",
+                    "udp://open.stealth.si:80/announce",
+                    "udp://tracker.torrent.eu.org:451/announce"
+                )
+            }
+        trackers.distinct().take(12).forEach { tracker ->
+            builder.append("&tr=").append(Uri.encode(tracker))
+        }
+        return builder.toString()
+    }
 }
 
 data class InstalledAddon(
