@@ -162,7 +162,7 @@ class MovieDetailActivity : AppCompatActivity() {
                 (selectedLanguage == "All" || s.language == selectedLanguage)
             }
             val labels = filteredStreams.map { s ->
-                val p2pTag = if (s.isP2p) " [P2P • ${s.seeders} peers]" else ""
+                val p2pTag = if (s.isP2p) (if (s.seeders > 0) " [P2P • ${s.seeders} peers]" else " [P2P Torrent]") else ""
                 "[${s.quality} | ${s.language}]$p2pTag\n${s.name} — ${s.title}"
             }
             listAdapter.clear()
@@ -242,6 +242,7 @@ class MovieDetailActivity : AppCompatActivity() {
                 val intent = Intent(this, PlayerActivity::class.java).apply {
                     putExtra(PlayerActivity.EXTRA_TITLE, "${movie.title} (${chosen.quality} • P2P)")
                     putExtra(PlayerActivity.EXTRA_MAGNET_URL, chosen.magnetUrl)
+                    putExtra(PlayerActivity.EXTRA_FILE_IDX, chosen.fileIdx)
                     putExtra(PlayerActivity.EXTRA_HEADERS, chosen.headers)
                 }
                 startActivity(intent)

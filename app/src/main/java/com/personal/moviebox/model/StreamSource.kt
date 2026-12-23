@@ -12,6 +12,7 @@ data class StreamSource(
     val language: String = "English",
     val infoHash: String = "",
     val magnetUrl: String = "",
+    val fileIdx: Int = -1,
     val seeders: Int = 0,
     val isP2p: Boolean = false
 ) : Serializable
