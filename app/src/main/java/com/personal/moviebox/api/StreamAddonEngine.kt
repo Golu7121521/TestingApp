@@ -9,19 +9,22 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
-/**
- * Stremio-compatible Stream & Repository Engine.
- * Supports:
- * - Syncing addon/plugin repositories (JSON list of manifest URLs)
- * - Direct HTTP/HLS streams with custom proxyHeaders
- * - P2P Torrent streams (infoHash / magnet) when Allow P2P Torrent Stream is enabled
- * - Automatic Video Quality & Language detection
- */
 object StreamAddonEngine {
 
     private const val PREF_NAME = "moviebox_addons_prefs"
     private const val KEY_ADDONS = "stremio_addon_urls"
+
+    private val DEFAULT_TRACKERS = listOf(
+        "udp://tracker.opentrackr.org:1337/announce",
+        "udp://open.stealth.si:80/announce",
+        "udp://open.demonii.com:1337/announce",
+        "udp://tracker.openbittorrent.com:6969/announce",
+        "udp://exodus.desync.com:6969/announce",
+        "udp://tracker.torrent.eu.org:451/announce",
+        "http://tracker.opentrackr.org:1337/announce"
+    )
 
     fun getAddonUrls(context: Context): List<String> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -52,10 +55,6 @@ object StreamAddonEngine {
             .apply()
     }
 
-    /**
-     * Syncs a repository JSON URL and automatically installs all addon manifest URLs found inside.
-     * Supports JSON arrays of URLs, or JSON objects with "addons", "plugins", or "repositories" arrays.
-     */
     suspend fun syncRepository(context: Context, repoUrl: String): Int = withContext(Dispatchers.IO) {
         val raw = fetchRawText(repoUrl) ?: return@withContext -1
         val discovered = mutableListOf<String>()
@@ -120,6 +119,18 @@ object StreamAddonEngine {
         return "$baseUrl/stream/$type/$id.json$query"
     }
 
+    private fun buildMagnetWithTrackers(infoHash: String, extraTrackers: List<String>): String {
+        val allTrackers = (DEFAULT_TRACKERS + extraTrackers).distinct()
+        val sb = StringBuilder("magnet:?xt=urn:btih:$infoHash")
+        for (tr in allTrackers) {
+            try {
+                sb.append("&tr=").append(URLEncoder.encode(tr, "UTF-8"))
+            } catch (_: Exception) {
+            }
+        }
+        return sb.toString()
+    }
+
     suspend fun fetchStreamsForMovie(context: Context, imdbId: String): List<StreamSource> =
         withContext(Dispatchers.IO) {
             val addons = getAddonUrls(context)
@@ -142,6 +153,7 @@ object StreamAddonEngine {
                         val obj = arr.optJSONObject(i) ?: continue
                         val url = obj.optString("url", "").trim()
                         val infoHash = obj.optString("infoHash", "").trim()
+                        val fileIdx = if (obj.has("fileIdx") && !obj.isNull("fileIdx")) obj.optInt("fileIdx", -1) else -1
 
                         val isHttp = url.startsWith("http://") || url.startsWith("https://")
                         val isTorrent = infoHash.isNotEmpty() || url.startsWith("magnet:")
@@ -159,9 +171,21 @@ object StreamAddonEngine {
                         val language = detectLanguage(combinedText)
                         val seeders = detectSeeders(combinedText)
 
+                        // Extract extra trackers from Stremio "sources" array (e.g., "tracker:udp://...")
+                        val extraTrackers = mutableListOf<String>()
+                        val sourcesArr = obj.optJSONArray("sources")
+                        if (sourcesArr != null) {
+                            for (sIdx in 0 until sourcesArr.length()) {
+                                val sVal = sourcesArr.optString(sIdx, "")
+                                if (sVal.startsWith("tracker:")) {
+                                    extraTrackers.add(sVal.removePrefix("tracker:").trim())
+                                }
+                            }
+                        }
+
                         val magnetUrl = when {
                             url.startsWith("magnet:") -> url
-                            infoHash.isNotEmpty() -> "magnet:?xt=urn:btih:$infoHash"
+                            infoHash.isNotEmpty() -> buildMagnetWithTrackers(infoHash, extraTrackers)
                             else -> ""
                         }
 
@@ -189,6 +213,7 @@ object StreamAddonEngine {
                                 language = language,
                                 infoHash = infoHash,
                                 magnetUrl = magnetUrl,
+                                fileIdx = fileIdx,
                                 seeders = seeders,
                                 isP2p = !isHttp && isTorrent
                             )
@@ -197,7 +222,6 @@ object StreamAddonEngine {
                 }
             }
 
-            // Built-in demo streams with multiple qualities & languages if no addons are configured yet
             if (addons.isEmpty()) {
                 allStreams.add(
                     StreamSource(
@@ -221,7 +245,8 @@ object StreamAddonEngine {
                 )
             }
 
-            allStreams
+            // Sort: Direct HTTP streams first, then P2P streams by highest seeders
+            allStreams.sortedWith(compareBy<StreamSource> { it.isP2p }.thenByDescending { it.seeders })
         }
 
     private fun detectQuality(text: String): String {
@@ -250,17 +275,28 @@ object StreamAddonEngine {
     }
 
     private fun detectSeeders(text: String): Int {
-        val match = Regex("""(?:👤|seeds?:?\s*)(\d+)""", RegexOption.IGNORE_CASE).find(text)
-        return match?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+        val patterns = listOf(
+            Regex("""(?:👤|🌱|peers?:?|seeds?:?|seeders?:?)\s*(\d+)""", RegexOption.IGNORE_CASE),
+            Regex("""S:\s*(\d+)""", RegexOption.IGNORE_CASE)
+        )
+        for (p in patterns) {
+            val m = p.find(text)
+            val v = m?.groupValues?.getOrNull(1)?.toIntOrNull()
+            if (v != null && v > 0) return v
+        }
+        return 0
     }
 
     private fun fetchRawText(urlString: String): String? {
         return try {
             val conn = URL(urlString).openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
-            conn.setRequestProperty("User-Agent", "MovieBox/3.0")
-            conn.connectTimeout = 10000
-            conn.readTimeout = 12000
+            conn.setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
+            )
+            conn.connectTimeout = 12000
+            conn.readTimeout = 15000
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 conn.inputStream.bufferedReader().use { it.readText() }
             } else null

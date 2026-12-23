@@ -36,6 +36,9 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_STREAM_URL = "extra_stream_url"
         const val EXTRA_HEADERS = "extra_headers"
         const val EXTRA_MAGNET_URL = "extra_magnet_url"
+        const val EXTRA_FILE_IDX = "extra_file_idx"
+        private const val CHROME_UA =
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
     }
 
     private lateinit var binding: ActivityPlayerBinding
@@ -51,6 +54,7 @@ class PlayerActivity : AppCompatActivity() {
         val title = intent.getStringExtra(EXTRA_TITLE) ?: "MovieBox Player"
         val streamUrl = intent.getStringExtra(EXTRA_STREAM_URL) ?: ""
         val magnetUrl = intent.getStringExtra(EXTRA_MAGNET_URL) ?: ""
+        val fileIdx = intent.getIntExtra(EXTRA_FILE_IDX, -1)
         @Suppress("UNCHECKED_CAST")
         val headers = (intent.getSerializableExtra(EXTRA_HEADERS) as? HashMap<String, String>) ?: hashMapOf()
 
@@ -58,9 +62,9 @@ class PlayerActivity : AppCompatActivity() {
         binding.btnPlayerBack.setOnClickListener { finish() }
 
         if (magnetUrl.isNotBlank()) {
-            startP2pTorrentPlayback(magnetUrl, headers)
+            startP2pTorrentPlayback(magnetUrl, fileIdx, headers)
         } else if (streamUrl.isNotBlank()) {
-            startExoPlayer(streamUrl, headers)
+            startExoPlayer(streamUrl, headers, isLocalP2p = false)
         } else {
             Toast.makeText(this, "Invalid stream URL", Toast.LENGTH_SHORT).show()
             finish()
@@ -68,9 +72,9 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun startP2pTorrentPlayback(magnetUrl: String, headers: HashMap<String, String>) {
+    private fun startP2pTorrentPlayback(magnetUrl: String, fileIdx: Int, headers: HashMap<String, String>) {
         binding.progressPlayer.visibility = View.VISIBLE
-        Toast.makeText(this, "Starting P2P torrent engine (libnuvio_engine.so)...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Connecting to P2P peers... please wait", Toast.LENGTH_LONG).show()
 
         lifecycleScope.launch {
             try {
@@ -90,13 +94,13 @@ class PlayerActivity : AppCompatActivity() {
                     val torrentId = engine.addMagnet(magnetUrl)
                     val stream = engine.prepareStream(
                         torrentId = torrentId,
-                        fileIndex = null,
+                        fileIndex = if (fileIdx >= 0) fileIdx else null,
                         filenameHint = null
                     )
                     stream.url
                 }
                 if (localStreamUrl.isNotBlank()) {
-                    startExoPlayer(localStreamUrl, headers)
+                    startExoPlayer(localStreamUrl, headers, isLocalP2p = true)
                 } else {
                     binding.progressPlayer.visibility = View.GONE
                     Toast.makeText(this@PlayerActivity, "Could not start P2P stream", Toast.LENGTH_LONG).show()
@@ -113,14 +117,15 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     @OptIn(UnstableApi::class)
-    private fun startExoPlayer(streamUrl: String, headers: HashMap<String, String>) {
+    private fun startExoPlayer(streamUrl: String, headers: HashMap<String, String>, isLocalP2p: Boolean) {
+        val userAgent = headers["User-Agent"] ?: headers["user-agent"] ?: CHROME_UA
         val httpFactory = DefaultHttpDataSource.Factory()
             .setAllowCrossProtocolRedirects(true)
-            .setUserAgent(headers["User-Agent"] ?: "MovieBox/6.0")
+            .setConnectTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
+            .setReadTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
+            .setUserAgent(userAgent)
             .setDefaultRequestProperties(headers)
 
-        // PREFER extension renderers so Jellyfin FFmpeg (libffmpegJNI.so) decodes AC3/EAC3/DTS/TrueHD audio
-        // and enableDecoderFallback(true) so unsupported HEVC/4K profiles fall back safely!
         val renderersFactory = DefaultRenderersFactory(this)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
@@ -154,10 +159,10 @@ class PlayerActivity : AppCompatActivity() {
                     }
 
                     override fun onPlayerError(error: PlaybackException) {
-                        val msg = error.localizedMessage ?: "Unknown playback error"
+                        val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Source error"
                         Toast.makeText(
                             this@PlayerActivity,
-                            "Playback error: $msg",
+                            "Playback error: $causeMsg",
                             Toast.LENGTH_LONG
                         ).show()
                     }
