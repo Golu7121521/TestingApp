@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
@@ -31,7 +30,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +42,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.stremio.client.data.model.InstalledPluginRepo
+import com.stremio.client.ui.components.CinemaTopBar
+import com.stremio.client.ui.components.SectionHeader
 import com.stremio.client.ui.viewmodel.MainViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -58,16 +58,7 @@ fun AddonManagerScreen(
     var urlInput by remember { mutableStateOf("") }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Addon & Repo Manager") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
-            )
-        }
+        topBar = { CinemaTopBar("Addons & Repos", onBack) }
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -78,11 +69,7 @@ fun AddonManagerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Text(
-                    text = "Install Addon or JS Scraper Repo",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                SectionHeader("Install Addon or JS Scraper Repo")
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Supports Stremio manifests, GitHub JS scraper repos (Community-Providers), and multi-addon bundles.",
@@ -97,7 +84,7 @@ fun AddonManagerScreen(
                     label = { Text("Manifest or Repo URL") },
                     placeholder = { Text("https://raw.githubusercontent.com/.../manifest.json") },
                     singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp)
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Button(
@@ -124,18 +111,14 @@ fun AddonManagerScreen(
 
             item {
                 Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Installed Stremio Addons (${homeState.addons.size})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
+                SectionHeader("Installed Stremio Addons (${homeState.addons.size})")
             }
 
             items(homeState.addons, key = { it.manifestUrl }) { addon ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(16.dp)
                 ) {
                     Row(
                         modifier = Modifier
@@ -182,11 +165,7 @@ fun AddonManagerScreen(
                     Spacer(modifier = Modifier.height(8.dp))
                     HorizontalDivider()
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Installed Scraper Repositories (${pluginRepos.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    SectionHeader("Installed Scraper Repositories (${pluginRepos.size})")
                 }
 
                 items(pluginRepos, key = { it.repoUrl }) { repo ->
@@ -216,7 +195,7 @@ private fun PluginRepoCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        shape = RoundedCornerShape(12.dp)
+        shape = RoundedCornerShape(16.dp)
     ) {
         Column(
             modifier = Modifier

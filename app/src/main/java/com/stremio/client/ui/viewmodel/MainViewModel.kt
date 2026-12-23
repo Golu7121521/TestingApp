@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class HomeUiState(
@@ -35,7 +36,13 @@ data class HomeUiState(
     val searchResults: List<Pair<String, MetaPreview>> = emptyList(),
     val isLoadingAddons: Boolean = false,
     val isSearching: Boolean = false,
+    val searchedQuery: String = "",
     val errorMessage: String? = null
+)
+
+data class CatalogRowState(
+    val items: List<MetaPreview>? = null,
+    val failed: Boolean = false
 )
 
 data class CatalogUiState(
@@ -86,6 +93,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _homeState = MutableStateFlow(HomeUiState(isLoadingAddons = true))
     val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _catalogRows = MutableStateFlow<Map<String, CatalogRowState>>(emptyMap())
+    val catalogRows: StateFlow<Map<String, CatalogRowState>> = _catalogRows.asStateFlow()
+
+    fun rowKey(item: CatalogCardItem): String =
+        "${item.addonBaseUrl}|${item.catalog.type}|${item.catalog.id}"
+
+    fun loadRow(item: CatalogCardItem, force: Boolean = false) {
+        val key = rowKey(item)
+        if (!force && _catalogRows.value.containsKey(key)) return
+        _catalogRows.update { it + (key to CatalogRowState()) }
+        viewModelScope.launch {
+            val result = stremioRepository.fetchCatalog(item.addonBaseUrl, item.catalog.type, item.catalog.id)
+            val row = CatalogRowState(items = result.getOrNull(), failed = result.isFailure)
+            _catalogRows.update { it + (key to row) }
+        }
+    }
 
     private val _catalogState = MutableStateFlow(CatalogUiState())
     val catalogState: StateFlow<CatalogUiState> = _catalogState.asStateFlow()
@@ -147,6 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
         }
+        _catalogRows.value = emptyMap()
         _homeState.value = _homeState.value.copy(
             addons = loaded,
             catalogs = catalogs,
@@ -160,7 +185,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun updateSearchQuery(query: String) {
         _homeState.value = _homeState.value.copy(searchQuery = query)
         if (query.isBlank()) {
-            _homeState.value = _homeState.value.copy(searchResults = emptyList(), isSearching = false)
+            _homeState.value = _homeState.value.copy(searchResults = emptyList(), searchedQuery = "", isSearching = false)
         }
     }
 
@@ -191,6 +216,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
             _homeState.value = _homeState.value.copy(
                 searchResults = results,
+                searchedQuery = query,
                 isSearching = false
             )
         }

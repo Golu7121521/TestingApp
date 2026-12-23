@@ -47,6 +47,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -359,7 +360,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
-                    .background(Color(0xDD17132A), RoundedCornerShape(14.dp))
+                    .background(Color(0xEE17171D), RoundedCornerShape(14.dp))
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -424,7 +425,7 @@ fun PlayerScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.TopStart)
-                .background(Color.Black.copy(alpha = 0.55f))
+                .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.85f), Color.Transparent)))
                 .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -448,7 +449,7 @@ fun PlayerScreen(
                     Text(
                         text = torrentState.statusText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF00D4AA),
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1
                     )
                 }
@@ -490,7 +491,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 72.dp, start = 16.dp, end = 16.dp)
-                    .background(Color(0xDD1E1A30), RoundedCornerShape(12.dp))
+                    .background(Color(0xEE17171D), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
