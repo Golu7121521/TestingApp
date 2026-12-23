@@ -61,7 +61,7 @@ fun DetailScreen(
     metaId: String,
     viewModel: MainViewModel,
     onBack: () -> Unit,
-    onPlayStream: (streamUrl: String, title: String, fileIdx: Int?) -> Unit
+    onPlayStream: (streamUrl: String, title: String, fileIdx: Int?, headers: Map<String, String>) -> Unit
 ) {
     val state by viewModel.detailState.collectAsState()
     val streamingServerUrl by viewModel.streamingServerUrl.collectAsState()
@@ -232,18 +232,18 @@ fun DetailScreen(
                         onClick = {
                             when {
                                 stream.isDirectHttpStream -> {
-                                    onPlayStream(stream.url!!, displayTitle, null)
+                                    onPlayStream(stream.url!!, displayTitle, null, stream.behaviorHints?.proxyHeaders?.request.orEmpty())
                                 }
 
                                 stream.isTorrentStream -> {
                                     val server = streamingServerUrl.trim().trimEnd('/')
                                     if (server.isNotBlank()) {
                                         val idx = stream.fileIdx ?: 0
-                                        onPlayStream("$server/${stream.infoHash}/$idx", displayTitle, null)
+                                        onPlayStream("$server/${stream.infoHash}/$idx", displayTitle, null, emptyMap())
                                     } else {
                                         val magnetUri = stream.buildMagnetUri(displayTitle)
                                         if (magnetUri != null) {
-                                            onPlayStream(magnetUri, displayTitle, stream.fileIdx)
+                                            onPlayStream(magnetUri, displayTitle, stream.fileIdx, emptyMap())
                                         }
                                     }
                                 }

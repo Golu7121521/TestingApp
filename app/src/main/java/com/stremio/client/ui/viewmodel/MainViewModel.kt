@@ -46,7 +46,16 @@ data class CatalogUiState(
     val errorMessage: String? = null
 )
 
+
+data class PlaybackRequest(
+    val streamUrl: String = "",
+    val title: String = "",
+    val fileIdx: Int? = null,
+    val headers: Map<String, String> = emptyMap()
+)
+
 data class DetailUiState(
+
     val meta: MetaDetail? = null,
     val selectedEpisodeId: String? = null,
     val streams: List<StreamSource> = emptyList(),
@@ -86,6 +95,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _addonActionStatus = MutableStateFlow<String?>(null)
     val addonActionStatus: StateFlow<String?> = _addonActionStatus.asStateFlow()
+
+    private val _playbackRequest = MutableStateFlow(PlaybackRequest())
+    val playbackRequest: StateFlow<PlaybackRequest> = _playbackRequest.asStateFlow()
+
+    fun setPlaybackRequest(
+        streamUrl: String,
+        title: String,
+        fileIdx: Int? = null,
+        headers: Map<String, String> = emptyMap()
+    ) {
+        _playbackRequest.value = PlaybackRequest(
+            streamUrl = streamUrl,
+            title = title,
+            fileIdx = fileIdx,
+            headers = headers
+        )
+    }
 
     private var currentResolvedTmdbId: Int? = null
 

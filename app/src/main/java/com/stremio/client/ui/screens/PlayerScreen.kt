@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
@@ -90,6 +92,7 @@ fun PlayerScreen(
     streamUrl: String,
     title: String,
     fileIdx: Int? = null,
+    headers: Map<String, String> = emptyMap(),
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -104,6 +107,8 @@ fun PlayerScreen(
     var audioTracks by remember { mutableStateOf<List<AudioTrackOption>>(emptyList()) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var audioUnsupportedWarning by remember { mutableStateOf(false) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var playerErrorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(streamUrl, fileIdx) {
         if (isMagnet) {
@@ -124,15 +129,23 @@ fun PlayerScreen(
         }
     }
 
-    val exoPlayer = remember {
+    val exoPlayer = remember(streamUrl, headers) {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             setEnableDecoderFallback(true)
             setEnableAudioFloatOutput(false)
         }
 
+        val customUa = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+            ?: NetworkModule.DEFAULT_USER_AGENT
+
         val dataSourceFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
-            .setUserAgent(NetworkModule.DEFAULT_USER_AGENT)
+            .setUserAgent(customUa)
+            .apply {
+                if (headers.isNotEmpty()) {
+                    setDefaultRequestProperties(headers)
+                }
+            }
 
         val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
 
@@ -154,6 +167,8 @@ fun PlayerScreen(
 
     LaunchedEffect(effectivePlayUrl) {
         if (!effectivePlayUrl.isNullOrBlank()) {
+            playerErrorMessage = null
+            isBuffering = true
             exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl))
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -162,6 +177,25 @@ fun PlayerScreen(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_READY) {
+                    playerErrorMessage = null
+                }
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                val causeMsg = error.cause?.localizedMessage?.takeIf { it.isNotBlank() }
+                playerErrorMessage = buildString {
+                    append("Playback error (${error.errorCodeName})")
+                    if (causeMsg != null) {
+                        append(": ")
+                        append(causeMsg)
+                    }
+                }
+            }
+
             override fun onTracksChanged(tracks: Tracks) {
                 val options = mutableListOf<AudioTrackOption>()
                 var hasSelectedSupportedAudio = false
@@ -272,6 +306,10 @@ fun PlayerScreen(
         val targetUrl = effectivePlayUrl ?: streamUrl
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(Uri.parse(targetUrl), "video/*")
+            if (headers.isNotEmpty()) {
+                val headerArray = headers.flatMap { listOf(it.key, it.value) }.toTypedArray()
+                putExtra("headers", headerArray)
+            }
         }
         runCatching {
             exoPlayer.pause()
@@ -307,6 +345,47 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+
+        if (!isMagnet && isBuffering && playerErrorMessage == null) {
+            CircularProgressIndicator(
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+
+        if (playerErrorMessage != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .background(Color(0xDD17132A), RoundedCornerShape(14.dp))
+                    .padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = playerErrorMessage.orEmpty(),
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(
+                        onClick = {
+                            playerErrorMessage = null
+                            isBuffering = true
+                            exoPlayer.prepare()
+                            exoPlayer.playWhenReady = true
+                        }
+                    ) {
+                        Text("Retry")
+                    }
+                    OutlinedButton(onClick = openInExternalPlayer) {
+                        Text("Open External")
+                    }
+                }
+            }
         }
 
         if (isMagnet && (torrentState.isPreparing || torrentState.errorMessage != null)) {

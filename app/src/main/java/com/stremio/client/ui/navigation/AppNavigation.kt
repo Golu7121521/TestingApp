@@ -2,6 +2,8 @@ package com.stremio.client.ui.navigation
 
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -83,31 +85,25 @@ fun AppNavigation(viewModel: MainViewModel = viewModel()) {
                 metaId = metaId,
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() },
-                onPlayStream = { streamUrl, title, fileIdx ->
-                    val idx = fileIdx ?: -1
-                    val route = "player/${Uri.encode(streamUrl)}/${Uri.encode(title)}/$idx"
-                    navController.navigate(route)
+                onPlayStream = { streamUrl, title, fileIdx, headers ->
+                    viewModel.setPlaybackRequest(
+                        streamUrl = streamUrl,
+                        title = title,
+                        fileIdx = fileIdx,
+                        headers = headers
+                    )
+                    navController.navigate("player")
                 }
             )
         }
 
-        composable(
-            route = "player/{streamUrl}/{title}/{fileIdx}",
-            arguments = listOf(
-                navArgument("streamUrl") { type = NavType.StringType },
-                navArgument("title") { type = NavType.StringType },
-                navArgument("fileIdx") { type = NavType.IntType }
-            )
-        ) { backStackEntry ->
-            val streamUrl = Uri.decode(backStackEntry.arguments?.getString("streamUrl").orEmpty())
-            val title = Uri.decode(backStackEntry.arguments?.getString("title").orEmpty())
-            val rawIdx = backStackEntry.arguments?.getInt("fileIdx") ?: -1
-            val fileIdx = if (rawIdx >= 0) rawIdx else null
-
+        composable("player") {
+            val req by viewModel.playbackRequest.collectAsState()
             PlayerScreen(
-                streamUrl = streamUrl,
-                title = title,
-                fileIdx = fileIdx,
+                streamUrl = req.streamUrl,
+                title = req.title,
+                fileIdx = req.fileIdx,
+                headers = req.headers,
                 onBack = { navController.popBackStack() }
             )
         }
