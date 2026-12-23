@@ -1,5 +1,6 @@
 package com.stremio.client.ui.screens
 
+import androidx.compose.runtime.remember
 import com.stremio.client.ui.components.CastSection
 import com.stremio.client.ui.components.History
 import androidx.compose.material3.ModalBottomSheet
