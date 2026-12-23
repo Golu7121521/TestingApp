@@ -1,5 +1,6 @@
 package com.personal.moviebox.ui
 
+import android.app.AlertDialog
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -27,6 +28,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class PlayerActivity : AppCompatActivity() {
@@ -66,8 +68,7 @@ class PlayerActivity : AppCompatActivity() {
         } else if (streamUrl.isNotBlank()) {
             startExoPlayer(streamUrl, headers, isLocalP2p = false)
         } else {
-            Toast.makeText(this, "Invalid stream URL", Toast.LENGTH_SHORT).show()
-            finish()
+            showErrorDialog("Invalid Stream", "Stream URL is empty.")
         }
     }
 
@@ -92,84 +93,98 @@ class PlayerActivity : AppCompatActivity() {
                     val engine = NuvioEngine.create(config)
                     nuvioEngine = engine
                     val torrentId = engine.addMagnet(magnetUrl)
-                    val stream = engine.prepareStream(
-                        torrentId = torrentId,
-                        fileIndex = if (fileIdx >= 0) fileIdx else null,
-                        filenameHint = null
-                    )
+                    val stream = withTimeoutOrNull(30_000L) {
+                        engine.prepareStream(
+                            torrentId = torrentId,
+                            fileIndex = if (fileIdx >= 0) fileIdx else null,
+                            filenameHint = null
+                        )
+                    } ?: throw IllegalStateException("Timed out waiting for torrent metadata/peers (30s).")
                     stream.url
                 }
+
+                if (isFinishing || isDestroyed) return@launch
+
                 if (localStreamUrl.isNotBlank()) {
                     startExoPlayer(localStreamUrl, headers, isLocalP2p = true)
                 } else {
                     binding.progressPlayer.visibility = View.GONE
-                    Toast.makeText(this@PlayerActivity, "Could not start P2P stream", Toast.LENGTH_LONG).show()
+                    showErrorDialog("P2P Stream Error", "Engine returned an empty stream URL.")
                 }
-            } catch (e: Exception) {
+            } catch (t: Throwable) {
+                if (isFinishing || isDestroyed) return@launch
                 binding.progressPlayer.visibility = View.GONE
-                Toast.makeText(
-                    this@PlayerActivity,
-                    "P2P Engine error: ${e.localizedMessage ?: "Failed to connect to peers"}",
-                    Toast.LENGTH_LONG
-                ).show()
+                val detail = "${t.javaClass.simpleName}: ${t.localizedMessage ?: "Unknown error"}"
+                showErrorDialog("P2P Engine Error", detail)
             }
         }
     }
 
     @OptIn(UnstableApi::class)
     private fun startExoPlayer(streamUrl: String, headers: HashMap<String, String>, isLocalP2p: Boolean) {
-        val userAgent = headers["User-Agent"] ?: headers["user-agent"] ?: CHROME_UA
-        val httpFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
-            .setReadTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
-            .setUserAgent(userAgent)
-            .setDefaultRequestProperties(headers)
+        try {
+            val userAgent = headers["User-Agent"] ?: headers["user-agent"] ?: CHROME_UA
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
+                .setReadTimeoutMs(if (isLocalP2p) 60_000 else 30_000)
+                .setUserAgent(userAgent)
+                .setDefaultRequestProperties(headers)
 
-        val renderersFactory = DefaultRenderersFactory(this)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableDecoderFallback(true)
+            val renderersFactory = DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+                .setEnableDecoderFallback(true)
 
-        val trackSelector = DefaultTrackSelector(this).apply {
-            setParameters(
-                buildUponParameters()
-                    .setExceedVideoConstraintsIfNecessary(true)
-                    .setExceedRendererCapabilitiesIfNecessary(true)
-                    .setExceedAudioConstraintsIfNecessary(true)
-            )
-        }
-
-        val audioAttributes = AudioAttributes.Builder()
-            .setUsage(C.USAGE_MEDIA)
-            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
-            .build()
-
-        player = ExoPlayer.Builder(this, renderersFactory)
-            .setTrackSelector(trackSelector)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
-            .setAudioAttributes(audioAttributes, true)
-            .build()
-            .also { exo ->
-                binding.playerView.player = exo
-                exo.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
-                exo.addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        binding.progressPlayer.visibility =
-                            if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
-                    }
-
-                    override fun onPlayerError(error: PlaybackException) {
-                        val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Source error"
-                        Toast.makeText(
-                            this@PlayerActivity,
-                            "Playback error: $causeMsg",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
-                })
-                exo.prepare()
-                exo.playWhenReady = true
+            val trackSelector = DefaultTrackSelector(this).apply {
+                setParameters(
+                    buildUponParameters()
+                        .setExceedVideoConstraintsIfNecessary(true)
+                        .setExceedRendererCapabilitiesIfNecessary(true)
+                        .setExceedAudioConstraintsIfNecessary(true)
+                )
             }
+
+            val audioAttributes = AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build()
+
+            player = ExoPlayer.Builder(this, renderersFactory)
+                .setTrackSelector(trackSelector)
+                .setMediaSourceFactory(DefaultMediaSourceFactory(httpFactory))
+                .setAudioAttributes(audioAttributes, true)
+                .build()
+                .also { exo ->
+                    binding.playerView.player = exo
+                    exo.setMediaItem(MediaItem.fromUri(Uri.parse(streamUrl)))
+                    exo.addListener(object : Player.Listener {
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            binding.progressPlayer.visibility =
+                                if (playbackState == Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+                        }
+
+                        override fun onPlayerError(error: PlaybackException) {
+                            val causeMsg = error.cause?.localizedMessage ?: error.localizedMessage ?: "Source error"
+                            showErrorDialog("Playback Error", causeMsg)
+                        }
+                    })
+                    exo.prepare()
+                    exo.playWhenReady = true
+                }
+        } catch (t: Throwable) {
+            binding.progressPlayer.visibility = View.GONE
+            showErrorDialog("Player Init Error", "${t.javaClass.simpleName}: ${t.localizedMessage ?: "Unknown error"}")
+        }
+    }
+
+    private fun showErrorDialog(title: String, message: String) {
+        if (isFinishing || isDestroyed) return
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("OK") { _, _ -> finish() }
+            .setCancelable(false)
+            .show()
     }
 
     override fun onStop() {
@@ -187,11 +202,11 @@ class PlayerActivity : AppCompatActivity() {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     engineToClose.shutdown()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
                 try {
                     engineToClose.close()
-                } catch (_: Exception) {
+                } catch (_: Throwable) {
                 }
             }
         }
