@@ -105,7 +105,7 @@ object TorrentStreamEngine {
                 th.setFlags(TorrentFlags.SEQUENTIAL_DOWNLOAD)
 
                 val priorities = Array(files.numFiles()) { idx ->
-                    if (idx == targetIndex) Priority.SEVEN else Priority.IGNORE
+                    if (idx == targetIndex) Priority.TOP_PRIORITY else Priority.IGNORE
                 }
                 th.prioritizeFiles(priorities)
                 th.resume()
@@ -183,7 +183,7 @@ object TorrentStreamEngine {
                 delay(500)
                 sm.find(torrentInfo.infoHash())?.let { th ->
                     val priorities = Array(files.numFiles()) { idx ->
-                        if (idx == targetIndex) Priority.SEVEN else Priority.IGNORE
+                        if (idx == targetIndex) Priority.TOP_PRIORITY else Priority.IGNORE
                     }
                     th.prioritizeFiles(priorities)
                     th.resume()
