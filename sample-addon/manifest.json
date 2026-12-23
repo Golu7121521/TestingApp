@@ -1,0 +1,9 @@
+{
+  "id": "example.streambox.blender",
+  "name": "Sample: Open Movies",
+  "version": "1.0.0",
+  "description": "Test addon with Big Buck Bunny, a Creative Commons film by the Blender Foundation.",
+  "resources": ["stream"],
+  "types": ["movie"],
+  "idPrefixes": ["tt"]
+}
