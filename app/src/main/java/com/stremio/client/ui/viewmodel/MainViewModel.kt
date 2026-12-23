@@ -1,0 +1,267 @@
+package com.stremio.client.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import coil.Coil
+import com.stremio.client.data.local.SettingsDataStore
+import com.stremio.client.data.model.CatalogCardItem
+import com.stremio.client.data.model.InstalledAddon
+import com.stremio.client.data.model.MetaDetail
+import com.stremio.client.data.model.MetaPreview
+import com.stremio.client.data.model.StreamSource
+import com.stremio.client.data.network.NetworkModule
+import com.stremio.client.data.repository.StremioRepository
+import com.stremio.client.data.repository.TmdbRepository
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val addons: List<InstalledAddon> = emptyList(),
+    val catalogs: List<CatalogCardItem> = emptyList(),
+    val searchQuery: String = "",
+    val searchResults: List<Pair<String, MetaPreview>> = emptyList(),
+    val isLoadingAddons: Boolean = false,
+    val isSearching: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class CatalogUiState(
+    val title: String = "",
+    val addonBaseUrl: String = "",
+    val items: List<MetaPreview> = emptyList(),
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null
+)
+
+data class DetailUiState(
+    val meta: MetaDetail? = null,
+    val selectedEpisodeId: String? = null,
+    val streams: List<StreamSource> = emptyList(),
+    val isLoadingMeta: Boolean = false,
+    val isLoadingStreams: Boolean = false,
+    val errorMessage: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val settingsDataStore = SettingsDataStore(application)
+    private val stremioRepository = StremioRepository(NetworkModule.stremioApi)
+    private val tmdbRepository = TmdbRepository(NetworkModule.tmdbApi)
+
+    val tmdbApiKey: StateFlow<String> = settingsDataStore.tmdbApiKeyFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
+
+    val addonUrls: StateFlow<List<String>> = settingsDataStore.addonUrlsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _homeState = MutableStateFlow(HomeUiState(isLoadingAddons = true))
+    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _catalogState = MutableStateFlow(CatalogUiState())
+    val catalogState: StateFlow<CatalogUiState> = _catalogState.asStateFlow()
+
+    private val _detailState = MutableStateFlow(DetailUiState())
+    val detailState: StateFlow<DetailUiState> = _detailState.asStateFlow()
+
+    private val _addonActionStatus = MutableStateFlow<String?>(null)
+    val addonActionStatus: StateFlow<String?> = _addonActionStatus.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            settingsDataStore.addonUrlsFlow.collect { urls ->
+                loadInstalledAddons(urls)
+            }
+        }
+    }
+
+    fun refreshAddons() {
+        viewModelScope.launch {
+            loadInstalledAddons(settingsDataStore.addonUrlsFlow.first())
+        }
+    }
+
+    private suspend fun loadInstalledAddons(urls: List<String>) {
+        _homeState.value = _homeState.value.copy(isLoadingAddons = true, errorMessage = null)
+        val loaded = coroutineScope {
+            urls.map { url ->
+                async { stremioRepository.fetchManifest(url).getOrNull() }
+            }.awaitAll().filterNotNull()
+        }
+        val catalogs = loaded.flatMap { addon ->
+            addon.manifest.catalogs
+                .filter { catalog -> catalog.extra.none { it.isRequired } }
+                .map { catalog ->
+                    CatalogCardItem(
+                        addonBaseUrl = addon.baseUrl,
+                        addonName = addon.manifest.name,
+                        catalog = catalog
+                    )
+                }
+        }
+        _homeState.value = _homeState.value.copy(
+            addons = loaded,
+            catalogs = catalogs,
+            isLoadingAddons = false,
+            errorMessage = if (urls.isNotEmpty() && loaded.isEmpty()) {
+                "Could not load any installed addons. Check your connection."
+            } else null
+        )
+    }
+
+    fun updateSearchQuery(query: String) {
+        _homeState.value = _homeState.value.copy(searchQuery = query)
+        if (query.isBlank()) {
+            _homeState.value = _homeState.value.copy(searchResults = emptyList(), isSearching = false)
+        }
+    }
+
+    fun performSearch() {
+        val query = _homeState.value.searchQuery.trim()
+        if (query.isBlank()) return
+
+        viewModelScope.launch {
+            _homeState.value = _homeState.value.copy(isSearching = true, errorMessage = null)
+            val addons = _homeState.value.addons
+            val results = coroutineScope {
+                addons.flatMap { addon ->
+                    addon.manifest.catalogs
+                        .filter { it.supportsSearch() }
+                        .take(2)
+                        .map { catalog ->
+                            async {
+                                val metas = stremioRepository.fetchCatalog(
+                                    addonBaseUrl = addon.baseUrl,
+                                    type = catalog.type,
+                                    catalogId = catalog.id,
+                                    searchQuery = query
+                                ).getOrDefault(emptyList())
+                                metas.map { addon.baseUrl to it }
+                            }
+                        }
+                }.awaitAll().flatten().distinctBy { it.second.id }
+            }
+            _homeState.value = _homeState.value.copy(
+                searchResults = results,
+                isSearching = false
+            )
+        }
+    }
+
+    fun loadCatalog(addonBaseUrl: String, type: String, catalogId: String, title: String) {
+        viewModelScope.launch {
+            _catalogState.value = CatalogUiState(
+                title = title,
+                addonBaseUrl = addonBaseUrl,
+                isLoading = true
+            )
+            stremioRepository.fetchCatalog(addonBaseUrl, type, catalogId)
+                .onSuccess { metas ->
+                    _catalogState.value = _catalogState.value.copy(
+                        items = metas,
+                        isLoading = false
+                    )
+                }
+                .onFailure { err ->
+                    _catalogState.value = _catalogState.value.copy(
+                        isLoading = false,
+                        errorMessage = err.message ?: "Failed to load catalog"
+                    )
+                }
+        }
+    }
+
+    fun loadDetail(addonBaseUrl: String, type: String, id: String) {
+        viewModelScope.launch {
+            _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = true)
+
+            val metaResult = stremioRepository.fetchMeta(addonBaseUrl, type, id)
+            val rawMeta = metaResult.getOrNull() ?: MetaDetail(id = id, type = type, name = id)
+            val apiKey = settingsDataStore.tmdbApiKeyFlow.first()
+            val enrichedMeta = tmdbRepository.enrichMeta(rawMeta, apiKey)
+
+            val initialStreamTargetId = if (type == "series" && enrichedMeta.videos.isNotEmpty()) {
+                enrichedMeta.videos.first().id
+            } else {
+                id
+            }
+
+            _detailState.value = _detailState.value.copy(
+                meta = enrichedMeta,
+                selectedEpisodeId = if (type == "series") initialStreamTargetId else null,
+                isLoadingMeta = false
+            )
+
+            loadStreamsForId(type, initialStreamTargetId)
+        }
+    }
+
+    fun selectEpisode(type: String, episodeId: String) {
+        _detailState.value = _detailState.value.copy(
+            selectedEpisodeId = episodeId,
+            isLoadingStreams = true,
+            streams = emptyList()
+        )
+        viewModelScope.launch {
+            loadStreamsForId(type, episodeId)
+        }
+    }
+
+    private suspend fun loadStreamsForId(type: String, targetId: String) {
+        val addons = _homeState.value.addons
+        val streams = stremioRepository.fetchStreamsFromAllAddons(addons, type, targetId)
+        _detailState.value = _detailState.value.copy(
+            streams = streams,
+            isLoadingStreams = false
+        )
+    }
+
+    fun addAddon(rawUrl: String) {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            _addonActionStatus.value = "Please enter a valid addon URL."
+            return
+        }
+        viewModelScope.launch {
+            _addonActionStatus.value = "Verifying addon manifest..."
+            val result = stremioRepository.fetchManifest(trimmed)
+            result.onSuccess { addon ->
+                settingsDataStore.addAddonUrl(addon.manifestUrl)
+                _addonActionStatus.value = "Installed ${addon.manifest.name} (v${addon.manifest.version})"
+            }.onFailure { err ->
+                _addonActionStatus.value = "Failed to install addon: ${err.message ?: "Invalid manifest"}"
+            }
+        }
+    }
+
+    fun removeAddon(manifestUrl: String) {
+        viewModelScope.launch {
+            settingsDataStore.removeAddonUrl(manifestUrl)
+            _addonActionStatus.value = "Addon removed."
+        }
+    }
+
+    fun clearAddonStatus() {
+        _addonActionStatus.value = null
+    }
+
+    fun saveTmdbApiKey(apiKey: String) {
+        viewModelScope.launch {
+            settingsDataStore.setTmdbApiKey(apiKey)
+        }
+    }
+
+    fun clearAppCache() {
+        val app = getApplication<Application>()
+        Coil.imageLoader(app).memoryCache?.clear()
+        app.cacheDir?.deleteRecursively()
+    }
+}

@@ -1,0 +1,99 @@
+package com.stremio.client.data.repository
+
+import android.net.Uri
+import com.stremio.client.data.model.AddonManifest
+import com.stremio.client.data.model.InstalledAddon
+import com.stremio.client.data.model.MetaDetail
+import com.stremio.client.data.model.MetaPreview
+import com.stremio.client.data.model.StreamItem
+import com.stremio.client.data.model.StreamSource
+import com.stremio.client.data.network.StremioApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+
+class StremioRepository(private val api: StremioApi) {
+
+    fun normalizeAddonBaseUrl(rawUrl: String): String {
+        var cleaned = rawUrl.trim()
+        if (cleaned.startsWith("stremio://")) {
+            cleaned = "https://" + cleaned.removePrefix("stremio://")
+        }
+        if (!cleaned.startsWith("http://") && !cleaned.startsWith("https://")) {
+            cleaned = "https://$cleaned"
+        }
+        if (cleaned.endsWith("/manifest.json", ignoreCase = true)) {
+            cleaned = cleaned.dropLast("/manifest.json".length)
+        }
+        return cleaned.trimEnd('/')
+    }
+
+    fun buildManifestUrl(rawUrl: String): String {
+        return "${normalizeAddonBaseUrl(rawUrl)}/manifest.json"
+    }
+
+    suspend fun fetchManifest(rawUrl: String): Result<InstalledAddon> = runCatching {
+        val baseUrl = normalizeAddonBaseUrl(rawUrl)
+        val manifestUrl = "$baseUrl/manifest.json"
+        val manifest: AddonManifest = api.getManifest(manifestUrl)
+        InstalledAddon(
+            baseUrl = baseUrl,
+            manifestUrl = manifestUrl,
+            manifest = manifest
+        )
+    }
+
+    suspend fun fetchCatalog(
+        addonBaseUrl: String,
+        type: String,
+        catalogId: String,
+        searchQuery: String? = null
+    ): Result<List<MetaPreview>> = runCatching {
+        val base = normalizeAddonBaseUrl(addonBaseUrl)
+        val encodedType = Uri.encode(type)
+        val encodedId = Uri.encode(catalogId)
+        val url = if (!searchQuery.isNullOrBlank()) {
+            val encodedSearch = Uri.encode(searchQuery.trim())
+            "$base/catalog/$encodedType/$encodedId/search=$encodedSearch.json"
+        } else {
+            "$base/catalog/$encodedType/$encodedId.json"
+        }
+        api.getCatalog(url).metas
+    }
+
+    suspend fun fetchMeta(
+        addonBaseUrl: String,
+        type: String,
+        id: String
+    ): Result<MetaDetail?> = runCatching {
+        val base = normalizeAddonBaseUrl(addonBaseUrl)
+        val url = "$base/meta/${Uri.encode(type)}/${Uri.encode(id)}.json"
+        api.getMeta(url).meta
+    }
+
+    suspend fun fetchStreams(
+        addonBaseUrl: String,
+        type: String,
+        id: String
+    ): Result<List<StreamItem>> = runCatching {
+        val base = normalizeAddonBaseUrl(addonBaseUrl)
+        val url = "$base/stream/${Uri.encode(type)}/${Uri.encode(id)}.json"
+        api.getStreams(url).streams
+    }
+
+    suspend fun fetchStreamsFromAllAddons(
+        addons: List<InstalledAddon>,
+        type: String,
+        id: String
+    ): List<StreamSource> = coroutineScope {
+        val streamAddons = addons.filter { it.manifest.hasResource("stream") }
+        streamAddons.map { addon ->
+            async {
+                val streams = fetchStreams(addon.baseUrl, type, id).getOrDefault(emptyList())
+                streams.map { stream ->
+                    StreamSource(addonName = addon.manifest.name, stream = stream)
+                }
+            }
+        }.awaitAll().flatten()
+    }
+}

@@ -9,47 +9,46 @@ plugins {
 
 val localProps = Properties().apply {
     val file = rootProject.file("local.properties")
-    if (file.exists()) file.inputStream().use { load(it) }
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
 }
 
-fun setting(name: String): String =
-    System.getenv(name)?.takeIf { it.isNotBlank() } ?: localProps.getProperty(name).orEmpty()
-
-val tmdbKey = setting("TMDB_API_KEY").trim().replace("\\", "").replace("\"", "")
-val keystorePath = setting("KEYSTORE_FILE")
+val tmdbApiKey: String = System.getenv("TMDB_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: localProps.getProperty("tmdb.api.key")?.takeIf { it.isNotBlank() }
+    ?: "bda15b72d8122a53b19ef34ab5f04523"
 
 android {
-    namespace = "com.streambox.app"
-    compileSdk = 35
+    namespace = "com.stremio.client"
+    compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.streambox.app"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = setting("VERSION_CODE").toIntOrNull() ?: 1
-        versionName = "1.0.${setting("VERSION_CODE").ifBlank { "0" }}"
-        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbKey\"")
-        ndk { abiFilters += "arm64-v8a" }
+        applicationId = "com.stremio.client"
+        minSdk = 24
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0.0"
+
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     }
 
-    signingConfigs {
-        if (keystorePath.isNotBlank()) {
-            create("release") {
-                storeFile = file(keystorePath)
-                storePassword = setting("KEYSTORE_PASSWORD")
-                keyAlias = setting("KEY_ALIAS")
-                keyPassword = setting("KEY_PASSWORD")
-            }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Without your own keystore the build falls back to a temporary debug key.
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -57,40 +56,53 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
-    lint { checkReleaseBuilds = false }
-    packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
     implementation(composeBom)
+
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.activity:activity-compose:1.9.2")
+
     implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    implementation("androidx.core:core-ktx:1.15.0")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.navigation:navigation-compose:2.8.5")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
+    implementation("androidx.navigation:navigation-compose:2.8.2")
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    implementation("androidx.media3:media3-exoplayer:1.5.1")
-    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
-    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
-    implementation("androidx.media3:media3-ui:1.5.1")
+    // Media3 / ExoPlayer
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 
+    // Networking & Serialization
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
+    // Image loading
     implementation("io.coil-kt:coil-compose:2.7.0")
-
-    testImplementation("junit:junit:4.13.2")
 }

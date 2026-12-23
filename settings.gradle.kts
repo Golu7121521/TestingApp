@@ -12,5 +12,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "StreamBox"
+
+rootProject.name = "StremioClient"
 include(":app")
