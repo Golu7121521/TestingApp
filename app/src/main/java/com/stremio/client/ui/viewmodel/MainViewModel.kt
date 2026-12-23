@@ -269,6 +269,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var detailJob: Job? = null
     private var streamJob: Job? = null
 
+    fun ensureStreams(type: String) {
+        val st = _detailState.value
+        if (st.streams.isEmpty() && !st.isLoadingStreams) reloadStreams(type)
+    }
+
     fun reloadStreams(type: String) {
         val meta = _detailState.value.meta ?: return
         val target = _detailState.value.selectedEpisodeId ?: meta.id
@@ -296,7 +301,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         detailJob = viewModelScope.launch {
-            _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = true)
+            _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = false)
             currentResolvedTmdbId = null
 
             val metaResult = stremioRepository.fetchMeta(addonBaseUrl, type, id)
@@ -317,12 +322,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingMeta = false
             )
 
-            loadStreamsForId(
-                type = type,
-                targetId = initialStreamTargetId,
-                season = firstVideo?.season,
-                episode = firstVideo?.episode
-            )
         }
     }
 
@@ -334,14 +333,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         _detailState.value = _detailState.value.copy(
             selectedEpisodeId = episodeId,
-            isLoadingStreams = true,
+            isLoadingStreams = false,
             streams = emptyList()
         )
         streamJob?.cancel()
-        detailJob?.cancel()
-        streamJob = viewModelScope.launch {
-            loadStreamsForId(type, episodeId, season, episode)
-        }
     }
 
     private suspend fun loadStreamsForId(

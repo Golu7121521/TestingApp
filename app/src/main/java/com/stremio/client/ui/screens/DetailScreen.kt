@@ -1,5 +1,9 @@
 package com.stremio.client.ui.screens
 
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import com.stremio.client.ui.components.Loader
 import com.stremio.client.ui.viewmodel.PlaybackRequest
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Bookmark
@@ -89,6 +93,11 @@ fun DetailScreen(
     }
 
     val meta = state.meta
+    val library by viewModel.library.collectAsState()
+    var pendingPlay by remember { mutableStateOf(false) }
+    var sheet by remember { mutableStateOf(false) }
+    var lang by remember { mutableStateOf("All") }
+    var quality by remember { mutableStateOf("All") }
 
     fun play(source: StreamSource) {
         val external = source.stream.externalUrl
@@ -97,13 +106,59 @@ fun DetailScreen(
         else if (source.stream.isExternalLinkStream && external != null) openExternalUri(context, external)
     }
 
+    LaunchedEffect(pendingPlay, state.isLoadingStreams) {
+        if (pendingPlay && !state.isLoadingStreams) {
+            pendingPlay = false
+            val wanted = context.getSharedPreferences("prefs", 0).getString("lang", "Hindi")!!
+            val best = state.streams
+                .filter { resolveStream(it, streamingServerUrl, meta?.name) != null }
+                .minByOrNull {
+                    val langs = languagesOf(it)
+                    val l = if (wanted in langs) 0 else if ("Multi" in langs) 1 else 2
+                    l * 10 + listOf("1080p", "720p", "480p", "Other", "2K", "4K").indexOf(qualityOf(it))
+                }
+            if (best != null) play(best)
+            else android.widget.Toast.makeText(context, "No playable link found", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (sheet) {
+        ModalBottomSheet(onDismissRequest = { sheet = false }) {
+            val links = state.streams.filter { it.stream.isDirectHttpStream || it.stream.isTorrentStream }
+            listOf(
+                Triple(links.flatMap { languagesOf(it) }.distinct(), lang) { v: String -> lang = v },
+                Triple(links.map { qualityOf(it) }.distinct(), quality) { v: String -> quality = v }
+            ).forEach { (options, chosen, pick) ->
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(listOf("All") + options) { FilterChip(selected = it == chosen, onClick = { pick(it) }, label = { Text(it) }) }
+                }
+            }
+            if (state.isLoadingStreams) Loader(Modifier.align(Alignment.CenterHorizontally).padding(24.dp))
+            else if (links.isEmpty()) Text("No downloadable links found.", Modifier.padding(16.dp))
+            LazyColumn(Modifier.heightIn(max = 420.dp), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(links.filter { (lang == "All" || lang in languagesOf(it)) && (quality == "All" || quality == qualityOf(it)) }) { source ->
+                    val r = resolveStream(source, "", meta?.name)
+                    val start = {
+                        if (r != null) {
+                            if (source.stream.isTorrentStream) VideoDownloader.downloadTorrentVideo(context, r.streamUrl, r.fileIdx)
+                            else VideoDownloader.downloadDirectVideo(context, r.streamUrl, r.title, r.headers)
+                        }
+                    }
+                    val size = Regex("""\d+(\.\d+)?\s?[GM]B""", RegexOption.IGNORE_CASE).find(source.stream.displayDescription)?.value
+                    Text("${qualityOf(source)}, ${size ?: "size unknown"}", color = MaterialTheme.colorScheme.primary)
+                    StreamSourceRow(source = source, onClick = start, onDownload = start)
+                }
+            }
+        }
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
         if (state.isLoadingMeta) {
-            CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+            Loader(Modifier.align(Alignment.Center))
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
@@ -114,24 +169,24 @@ fun DetailScreen(
                     item { Backdrop(meta) }
 
                     item {
-                        val first = state.streams.firstOrNull {
-                            it.stream.isDirectHttpStream || it.stream.isTorrentStream || it.stream.isExternalLinkStream
-                        }
-                        Button(
-                            onClick = { first?.let { play(it) } },
-                            enabled = first != null,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(52.dp)
-                        ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = null)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = when {
-                                    state.isLoadingStreams -> "Finding streams…"
-                                    first == null -> "Not available"
-                                    else -> "Play"
-                                },
-                                fontWeight = FontWeight.Bold
-                            )
+                        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Button(
+                                onClick = { pendingPlay = true; viewModel.ensureStreams(type) },
+                                modifier = Modifier.weight(1f).height(52.dp)
+                            ) {
+                                if (pendingPlay) Loader(Modifier.size(24.dp)) else {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Text("Play", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.SpaceEvenly) {
+                                IconButton(onClick = { sheet = true; viewModel.ensureStreams(type) }) {
+                                    Icon(Icons.Default.Download, contentDescription = "Download")
+                                }
+                                IconButton(onClick = { viewModel.toggleLibrary(listOf(addonBaseUrl, type, metaId, meta.name, meta.poster.orEmpty())) }) {
+                                    Icon(if (library.any { it[2] == metaId }) Icons.Default.Bookmark else Icons.Default.BookmarkBorder, contentDescription = "Save to library")
+                                }
+                            }
                         }
                     }
 
@@ -163,71 +218,6 @@ fun DetailScreen(
                     }
                 }
 
-                item {
-                    Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        SectionHeader("Available Streams", Modifier.weight(1f))
-                        IconButton(onClick = { viewModel.reloadStreams(type) }, enabled = !state.isLoadingStreams) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Reload links")
-                        }
-                    }
-                }
-
-                if (state.isLoadingStreams) {
-                    item {
-                        Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                } else if (state.streams.isEmpty()) {
-                    item {
-                        Text(
-                            text = "No streams found from your installed addons.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp)
-                        )
-                    }
-                } else {
-                    items(state.streams) { source ->
-                        val stream = source.stream
-                        val displayTitle = meta?.name ?: stream.displayName
-
-                        Box(Modifier.padding(horizontal = 16.dp)) {
-                            StreamSourceRow(
-                                source = source,
-                                onClick = { play(source) },
-                                onDownload = when {
-                                    stream.isDirectHttpStream -> {
-                                        { VideoDownloader.downloadDirectVideo(context, stream.url!!, displayTitle) }
-                                    }
-                                    stream.isTorrentStream -> {
-                                        {
-                                            val magnetUri = stream.buildMagnetUri(displayTitle)
-                                            if (magnetUri != null) {
-                                                VideoDownloader.downloadTorrentVideo(context, magnetUri, stream.fileIdx)
-                                            }
-                                        }
-                                    }
-                                    else -> null
-                                }
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        val library by viewModel.library.collectAsState()
-        if (meta != null) {
-            IconButton(
-                onClick = { viewModel.toggleLibrary(listOf(addonBaseUrl, type, metaId, meta.name, meta.poster.orEmpty())) },
-                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(8.dp)
-                    .background(Color.Black.copy(alpha = 0.55f), CircleShape)
-            ) {
-                Icon(
-                    if (library.any { it[2] == metaId }) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                    contentDescription = "Save to library", tint = Color.White
-                )
             }
         }
 
@@ -505,4 +495,25 @@ internal fun resolveStream(source: StreamSource, serverUrl: String, name: String
         return PlaybackRequest(streamUrl = "$server/${stream.infoHash}/${stream.fileIdx ?: 0}", title = title)
     }
     return stream.buildMagnetUri(title)?.let { PlaybackRequest(streamUrl = it, title = title, fileIdx = stream.fileIdx) }
+}
+
+private fun textOf(s: StreamSource) = "${s.stream.displayName} ${s.stream.displayDescription}".lowercase()
+
+internal fun languagesOf(s: StreamSource): List<String> {
+    val t = textOf(s)
+    return listOf("Hindi" to "hindi|\\bhin\\b", "English" to "english|\\beng\\b", "Tamil" to "tamil|\\btam\\b",
+        "Telugu" to "telugu|\\btel\\b", "Multi" to "multi|dual")
+        .filter { Regex(it.second).containsMatchIn(t) }.map { it.first }
+}
+
+internal fun qualityOf(s: StreamSource): String {
+    val t = textOf(s)
+    return when {
+        "2160" in t || Regex("\\b4k\\b").containsMatchIn(t) -> "4K"
+        "1440" in t || Regex("\\b2k\\b").containsMatchIn(t) -> "2K"
+        "1080" in t -> "1080p"
+        "720" in t -> "720p"
+        "480" in t -> "480p"
+        else -> "Other"
+    }
 }

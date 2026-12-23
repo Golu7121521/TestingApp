@@ -1,5 +1,17 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.Loader
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.material.icons.filled.Dns
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.size
@@ -147,11 +159,12 @@ fun PlayerScreen(
         }
     }
 
-    val trackSelector = remember {
+    val trackSelector = remember(streamUrl, headers) {
         DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
                     .setExceedAudioConstraintsIfNecessary(true)
+                    .setPreferredAudioLanguage(mapOf("Hindi" to "hi", "English" to "en", "Tamil" to "ta", "Telugu" to "te")[context.getSharedPreferences("prefs", 0).getString("lang", "Hindi")])
                     .setExceedRendererCapabilitiesIfNecessary(true)
                     .setAllowAudioMixedMimeTypeAdaptiveness(true)
                     .setAllowAudioMixedSampleRateAdaptiveness(true)
@@ -364,6 +377,17 @@ fun PlayerScreen(
         }
     }
 
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view) {
+        val focus = android.view.ViewTreeObserver.OnWindowFocusChangeListener { focused ->
+            if (focused) activity?.let {
+                WindowCompat.getInsetsController(it.window, it.window.decorView).hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(focus)
+        onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(focus) }
+    }
+
     val openInExternalPlayer = {
         val targetUrl = effectivePlayUrl ?: streamUrl
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -414,10 +438,7 @@ fun PlayerScreen(
         Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { controls = !controls })
 
         if (!isMagnet && isBuffering && playerErrorMessage == null) {
-            CircularProgressIndicator(
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.align(Alignment.Center)
-            )
+            Loader(Modifier.align(Alignment.Center))
         }
 
         if (playerErrorMessage != null) {
@@ -474,7 +495,7 @@ fun PlayerScreen(
                         Text("Go Back")
                     }
                 } else {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+                    Loader()
                     Spacer(modifier = Modifier.height(16.dp))
                     Text(
                         text = torrentState.statusText.ifBlank { "Starting built-in torrent engine..." },
@@ -520,68 +541,45 @@ fun PlayerScreen(
                     )
                 }
             }
-            IconButton(onClick = startDownload) {
-                Icon(
-                    imageVector = Icons.Default.Download,
-                    contentDescription = "Download Video",
-                    tint = Color.White
-                )
-            }
-            if (audioTracks.isNotEmpty()) {
-                IconButton(onClick = { panel = "Audio" }) {
-                    Icon(
-                        imageVector = Icons.Default.Audiotrack,
-                        contentDescription = "Audio Tracks",
-                        tint = Color.White
-                    )
-                }
-            }
-            IconButton(onClick = openInExternalPlayer) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = "Open in External Player",
-                    tint = Color.White
-                )
-            }
-            IconButton(onClick = { isLandscapeFullscreen = !isLandscapeFullscreen }) {
-                Icon(
-                    imageVector = if (isLandscapeFullscreen) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
-                    contentDescription = "Toggle Fullscreen",
-                    tint = Color.White
-                )
-            }
         }
 
-        Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { exoPlayer.seekBack() }) { Icon(Icons.Default.Replay, "Back", tint = Color.White, modifier = Modifier.size(36.dp)) }
-            IconButton(
-                onClick = { exoPlayer.playWhenReady = !playing; playing = !playing },
-                modifier = Modifier.size(68.dp).background(MaterialTheme.colorScheme.primary, CircleShape)
-            ) { Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause", tint = Color.Black, modifier = Modifier.size(40.dp)) }
-            IconButton(onClick = { exoPlayer.seekForward() }) { Icon(Icons.Default.Replay, "Forward", tint = Color.White, modifier = Modifier.size(36.dp).graphicsLayer(scaleX = -1f)) }
-        }
         Column(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.9f))))
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
-            Slider(
-                value = seekTo ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
-                onValueChange = { seekTo = it },
-                onValueChangeFinished = { seekTo?.let { exoPlayer.seekTo((it * duration).toLong()) }; seekTo = null }
-            )
+            val accent = MaterialTheme.colorScheme.primary
+            val frac = seekTo ?: if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+            fun commit() { seekTo?.let { exoPlayer.seekTo((it * duration).toLong()) }; seekTo = null }
+            Canvas(
+                Modifier.fillMaxWidth().height(24.dp)
+                    .pointerInput(exoPlayer, duration) { detectTapGestures { seekTo = it.x / size.width; commit() } }
+                    .pointerInput(exoPlayer, duration) {
+                        detectHorizontalDragGestures(onDragEnd = { commit() }, onDragCancel = { seekTo = null }) { c, _ ->
+                            seekTo = (c.position.x / size.width).coerceIn(0f, 1f)
+                        }
+                    }
+            ) {
+                val y = size.height / 2
+                drawLine(Color.White.copy(alpha = 0.3f), Offset(0f, y), Offset(size.width, y), 3.dp.toPx())
+                drawLine(accent, Offset(0f, y), Offset(size.width * frac, y), 3.dp.toPx())
+                drawCircle(accent, 6.dp.toPx(), Offset(size.width * frac, y))
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
+                PlayerIcon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, "Play or pause") {
+                    exoPlayer.playWhenReady = !playing; playing = !playing
+                }
                 Text("${clock(position)} / ${clock(duration)}", color = Color.White, modifier = Modifier.weight(1f))
-                TextButton(onClick = { panel = "Server" }) { Text("Server") }
-                TextButton(onClick = { panel = "Audio" }) { Text("Audio") }
-                TextButton(onClick = { panel = "Speed" }) { Text("${speed}x") }
-                TextButton(onClick = { resize = if (resize == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }) { Text("Zoom") }
-                TextButton(onClick = { locked = true; controls = false }) { Text("Lock") }
+                PlayerIcon(Icons.Default.Dns, "Server") { panel = "Server" }
+                PlayerIcon(Icons.Default.Audiotrack, "Audio") { panel = "Audio" }
+                PlayerIcon(Icons.Default.Speed, "Speed") { panel = "Speed" }
+                PlayerIcon(Icons.Default.AspectRatio, "Zoom") { resize = if (resize == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }
+                PlayerIcon(Icons.Default.Lock, "Lock") { locked = true; controls = false }
             }
         }
         }
         if (locked) {
-            TextButton(onClick = { locked = false; controls = true }, modifier = Modifier.align(Alignment.CenterStart).padding(16.dp)) { Text("Unlock") }
+            IconButton(onClick = { locked = false; controls = true }, modifier = Modifier.align(Alignment.CenterStart).padding(16.dp)) { Icon(Icons.Default.LockOpen, "Unlock", tint = Color.White) }
         }
 
         if (audioUnsupportedWarning) {
@@ -608,10 +606,10 @@ fun PlayerScreen(
 
         panel?.let { open ->
             Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { panel = null })
-            // 70% transparent black behind every list
+            // 50% black rounded box behind every list
             LazyColumn(
-                Modifier.align(Alignment.CenterEnd).fillMaxHeight().width(320.dp)
-                    .background(Color.Black.copy(alpha = 0.3f)).padding(16.dp)
+                Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 80.dp).width(300.dp).heightIn(max = 280.dp)
+                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(16.dp)
             ) {
                 item { Text(open, color = Color.White, style = MaterialTheme.typography.titleLarge) }
                 when (open) {
@@ -648,6 +646,11 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit) {
+    IconButton(onClick = onClick) { Icon(icon, contentDescription = label, tint = Color.White) }
 }
 
 @Composable

@@ -11,7 +11,11 @@ import com.stremio.client.data.torrent.TorrentStreamEngine
 
 object VideoDownloader {
 
-    fun downloadDirectVideo(context: Context, url: String, title: String) {
+    fun downloadDirectVideo(context: Context, url: String, title: String, headers: Map<String, String> = emptyMap()) {
+        if (".m3u8" in url || ".mpd" in url) {
+            Toast.makeText(context, "This is a streaming playlist and can't be downloaded. Pick another link.", Toast.LENGTH_LONG).show()
+            return
+        }
         try {
             val safeName = title.replace(Regex("[^a-zA-Z0-9._ -]"), "_").take(60).ifBlank { "video" }
             val ext = Uri.parse(url).lastPathSegment?.substringAfterLast('.', "")
@@ -20,6 +24,10 @@ object VideoDownloader {
             val fileName = "$safeName.$ext"
 
             val request = DownloadManager.Request(Uri.parse(url))
+                .apply {
+                    headers.forEach { (k, v) -> addRequestHeader(k, v) }
+                    if (headers.keys.none { it.equals("User-Agent", true) }) addRequestHeader("User-Agent", com.stremio.client.data.network.NetworkModule.DEFAULT_USER_AGENT)
+                }
                 .setTitle(title)
                 .setDescription("Downloading video...")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)

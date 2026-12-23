@@ -1,5 +1,6 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.Loader
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -51,7 +52,7 @@ fun CatalogScreen(
         ) {
             when {
                 state.isLoading -> {
-                    CircularProgressIndicator(modifier = Modifier.align(Alignment.Center))
+                    Loader(Modifier.align(Alignment.Center))
                 }
 
                 state.errorMessage != null -> {

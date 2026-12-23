@@ -1,5 +1,8 @@
 package com.stremio.client.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -175,6 +178,24 @@ fun EmptyState(title: String, subtitle: String? = null, modifier: Modifier = Mod
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
             )
+        }
+    }
+}
+
+/** Film-reel loader: six dots that chase each other round a circle. */
+@Composable
+fun Loader(modifier: Modifier = Modifier) {
+    val t by rememberInfiniteTransition(label = "reel").animateFloat(
+        0f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "spin"
+    )
+    val color = MaterialTheme.colorScheme.primary
+    Canvas(modifier.size(44.dp)) {
+        val r = size.minDimension / 2
+        repeat(6) { i ->
+            val angle = i * Math.PI / 3
+            val k = (i / 6f - t + 1f) % 1f
+            drawCircle(color.copy(alpha = 0.25f + 0.75f * k), r * (0.1f + 0.14f * k),
+                center + Offset((kotlin.math.cos(angle) * r * 0.72f).toFloat(), (kotlin.math.sin(angle) * r * 0.72f).toFloat()))
         }
     }
 }

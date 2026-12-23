@@ -1,5 +1,6 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.Loader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -83,7 +84,7 @@ fun HomeScreen(
     val state by viewModel.homeState.collectAsState()
     val rows by viewModel.catalogRows.collectAsState()
 
-    BackHandler(enabled = state.searchQuery.isNotEmpty()) { viewModel.updateSearchQuery("") }
+    BackHandler(enabled = searchMode && state.searchQuery.isNotEmpty()) { viewModel.updateSearchQuery("") }
 
     // Preload the first few rows so the hero banner has something to feature
     LaunchedEffect(state.catalogs) {
@@ -100,9 +101,9 @@ fun HomeScreen(
             SearchField(state.searchQuery, viewModel::updateSearchQuery, viewModel::performSearch)
         }
 
-        val query = state.searchQuery.trim()
+        val query = if (searchMode) state.searchQuery.trim() else ""
         when {
-            state.isSearching -> Loading()
+            searchMode && state.isSearching -> Loading()
 
             query.isNotEmpty() && state.searchResults.isNotEmpty() -> {
                 LazyVerticalGrid(
@@ -175,7 +176,7 @@ fun HomeScreen(
 
 @Composable
 private fun Loading() {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Loader() }
 }
 
 @Composable

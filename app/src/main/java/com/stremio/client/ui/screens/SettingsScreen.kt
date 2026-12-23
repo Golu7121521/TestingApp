@@ -1,5 +1,7 @@
 package com.stremio.client.ui.screens
 
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -62,6 +64,17 @@ fun SettingsScreen(
                 .padding(16.dp)
                 .padding(bottom = 90.dp)
         ) {
+            SectionHeader("Preferred audio language")
+            val prefs = androidx.compose.ui.platform.LocalContext.current.getSharedPreferences("prefs", 0)
+            var chosen by remember { mutableStateOf(prefs.getString("lang", "Hindi")) }
+            listOf("Hindi", "English", "Tamil", "Telugu", "Multi").forEach { l ->
+                Row(Modifier.fillMaxWidth().clickable { chosen = l; prefs.edit().putString("lang", l).apply() }, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    androidx.compose.material3.RadioButton(selected = chosen == l, onClick = null, modifier = Modifier.padding(8.dp))
+                    Text(l)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
+
             SectionHeader("Plugins and addons")
             Spacer(modifier = Modifier.height(8.dp))
             Button(onClick = onOpenAddons, modifier = Modifier.fillMaxWidth()) { Text("Manage plugins and addons") }
