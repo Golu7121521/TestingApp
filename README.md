@@ -1,11 +1,29 @@
-# MovieBoxApp (TMDB + Euthopiar Stream Engine + ExoPlayer)
+# MovieBox Stream (Android, Kotlin)
 
-## Features
-- **Live TMDB API & Streaming Catalogs:** Browse Trending, Netflix, Prime Video, Disney+, and Apple TV+ movies, plus real-time TMDB search.
-- **Euthopiar-Style Stream Engine (`StreamAddonEngine.kt`):**
-  - Automatically resolves each movie's IMDb ID (`tt...`) from TMDB.
-  - Queries configured Stremio-compatible stream addons (`/stream/movie/{imdbId}.json`), parses direct HTTP/HLS stream URLs and custom `proxyHeaders`.
-  - Tap **Addons** in the top bar to add or remove Stremio addon `manifest.json` URLs anytime.
-- **Built-in ExoPlayer (`PlayerActivity.kt`):** Plays HLS (`.m3u8`) and MP4 streams directly inside the app with custom HTTP header support (`User-Agent`, `Referer`, etc.).
-- **4-Tab Bottom Navigation:** Home, Search, Playlist, Download.
-- **Auto GitHub Actions Build:** Push to `main`/`master` -> automatically builds **arm64-v8a** APK and publishes directly to **GitHub Releases**.
+## App kya karta hai
+TMDB se movies dikhata hai, Stremio addons se streams laata hai, ExoPlayer se chalata hai. P2P torrent streaming optional hai.
+
+## Flow
+Home/Search -> MovieDetailActivity -> StreamAddonEngine (sources) -> PlayerActivity
+
+## Files (app/src/main/java/com/personal/moviebox)
+- ui/: screens (Main, Home, Search, Playlist, Download, MovieDetail, Player)
+- api/TmdbCatalogApi.kt: movie data
+- api/StreamAddonEngine.kt: addons aur stream list
+- storage/: settings, playlist, downloads
+- model/, adapter/: data classes aur lists
+- app/libs/: P2P engine (nuvio) aur QuickJS
+
+## Build
+JDK 17, Gradle 8.5, Android SDK 34: `gradle assembleDebug`
+APK: app/build/outputs/apk/debug/app-arm64-v8a-debug.apk
+Ya GitHub pe main branch mein push karo, workflow release bana dega.
+
+## Use
+1. Home -> Plugins mein addon repository sync karo.
+2. P2P chahiye to "Allow P2P Torrent Stream" on karo.
+3. Movie kholo, source chuno. Purane phone pe 1080p/720p H.264 lo.
+
+## Errors
+- 403 / 5xx: source server ki dikkat, dusra source lo.
+- Metadata nahi mila: seeders kam ya network P2P block karta hai.
