@@ -1,11 +1,14 @@
 package com.stremio.client.ui.navigation
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import com.stremio.client.ui.components.History
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Search
@@ -76,16 +79,24 @@ fun AppNavigation(viewModel: MainViewModel = viewModel()) {
 
         composable("library") {
             val saved by viewModel.library.collectAsState()
-            Column(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
-                Text("Library", style = MaterialTheme.typography.headlineSmall)
-                if (saved.isEmpty()) Text("Tap the bookmark on any title to save it here.", Modifier.padding(top = 12.dp))
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(108.dp),
-                    contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(saved) { e -> PosterCard(e[3], e[4], "", null) { openMeta(e[0], e[1], e[2]) } }
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val sections = listOf(
+                "Recently played" to History.read(context, "recent"),
+                "Saved" to saved,
+                "Downloaded" to History.read(context, "downloaded")
+            )
+            LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(top = 16.dp, bottom = 100.dp)) {
+                sections.forEach { (heading, list) ->
+                    item {
+                        Text(heading, Modifier.padding(16.dp), style = MaterialTheme.typography.titleLarge)
+                        if (list.isEmpty()) Text("Nothing here yet.", Modifier.padding(horizontal = 16.dp))
+                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            items(list) { e -> PosterCard(e[3], e[4], "", null, modifier = Modifier.width(110.dp)) { openMeta(e[0], e[1], e[2]) } }
+                        }
+                        if (heading == "Downloaded" && list.isNotEmpty()) androidx.compose.material3.TextButton(
+                            onClick = { context.startActivity(android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) }
+                        ) { Text("Open downloaded files") }
+                    }
                 }
             }
         }

@@ -1,5 +1,15 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.CastSection
+import com.stremio.client.ui.components.History
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
+import com.stremio.client.ui.components.Loader
+import com.stremio.client.ui.viewmodel.PlaybackRequest
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -17,9 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,11 +38,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -44,14 +49,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,10 +73,8 @@ import com.stremio.client.data.download.VideoDownloader
 import com.stremio.client.data.model.MetaDetail
 import com.stremio.client.data.model.StreamSource
 import com.stremio.client.data.model.VideoItem
-import com.stremio.client.ui.components.Loader
 import com.stremio.client.ui.components.SectionHeader
 import com.stremio.client.ui.viewmodel.MainViewModel
-import com.stremio.client.ui.viewmodel.PlaybackRequest
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,7 +101,10 @@ fun DetailScreen(
     var lang by remember { mutableStateOf("All") }
     var quality by remember { mutableStateOf("All") }
 
+    fun saveHistory(key: String) = History.add(context, key, listOf(addonBaseUrl, type, metaId, meta?.name.orEmpty(), meta?.poster.orEmpty()))
+
     fun play(source: StreamSource) {
+        saveHistory("recent")
         val external = source.stream.externalUrl
         val r = resolveStream(source, streamingServerUrl, meta?.name)
         if (r != null) onPlayStream(r.streamUrl, r.title, r.fileIdx, r.headers)
@@ -126,9 +130,9 @@ fun DetailScreen(
     if (sheet) {
         ModalBottomSheet(onDismissRequest = { sheet = false }) {
             val links = state.streams.filter { it.stream.isDirectHttpStream || it.stream.isTorrentStream }
-            listOf<Triple<List<String>, String, (String) -> Unit>>(
-                Triple(links.flatMap { languagesOf(it) }.distinct(), lang, { lang = it }),
-                Triple(links.map { qualityOf(it) }.distinct(), quality, { quality = it })
+            listOf(
+                Triple(links.flatMap { languagesOf(it) }.distinct(), lang) { v: String -> lang = v },
+                Triple(links.map { qualityOf(it) }.distinct(), quality) { v: String -> quality = v }
             ).forEach { (options, chosen, pick) ->
                 LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(listOf("All") + options) { FilterChip(selected = it == chosen, onClick = { pick(it) }, label = { Text(it) }) }
@@ -141,6 +145,7 @@ fun DetailScreen(
                     val r = resolveStream(source, "", meta?.name)
                     val start = {
                         if (r != null) {
+                            if (".m3u8" !in r.streamUrl && ".mpd" !in r.streamUrl) saveHistory("downloaded")
                             if (source.stream.isTorrentStream) VideoDownloader.downloadTorrentVideo(context, r.streamUrl, r.fileIdx)
                             else VideoDownloader.downloadDirectVideo(context, r.streamUrl, r.title, r.headers)
                         }
@@ -191,6 +196,8 @@ fun DetailScreen(
                         }
                     }
 
+                    item { CastSection(metaId, type) }
+
                     if (!meta.description.isNullOrBlank()) {
                         item { Synopsis(meta.description) }
                     }
@@ -218,6 +225,7 @@ fun DetailScreen(
                         }
                     }
                 }
+
             }
         }
 
