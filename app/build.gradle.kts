@@ -14,9 +14,13 @@ val localProps = Properties().apply {
     }
 }
 
+val tmdbApiKey: String = System.getenv("TMDB_API_KEY")?.takeIf { it.isNotBlank() }
+    ?: localProps.getProperty("tmdb.api.key")?.takeIf { it.isNotBlank() }
+    ?: "bda15b72d8122a53b19ef34ab5f04523"
+
 android {
     namespace = "com.stremio.client"
-    compileSdk = 35
+    compileSdk = 34
 
     defaultConfig {
         applicationId = "com.stremio.client"
@@ -25,6 +29,7 @@ android {
         versionCode = 6
         versionName = "1.5.0"
 
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     }
 
     splits {
@@ -87,14 +92,11 @@ dependencies {
     implementation("androidx.datastore:datastore-preferences:1.1.1")
 
     // Media3 / ExoPlayer
-    implementation("androidx.media3:media3-exoplayer:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
-    implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
-    implementation("androidx.media3:media3-datasource-okhttp:1.5.0")
-    implementation("androidx.media3:media3-ui:1.5.0")
-
-    // FFmpeg audio decoders (AC3, EAC3, DTS, TrueHD...)
-    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.4.1")
+    implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
 
     // Built-in BitTorrent engine (arm64-v8a)
     implementation("org.libtorrent4j:libtorrent4j:2.1.0-31")
@@ -104,7 +106,6 @@ dependencies {
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 

@@ -14,8 +14,6 @@ import kotlinx.coroutines.coroutineScope
 
 class StremioRepository(private val api: StremioApi) {
 
-    private val requiredExtra = java.util.concurrent.ConcurrentHashMap<String, String>()
-
     fun normalizeAddonBaseUrl(rawUrl: String): String {
         var cleaned = rawUrl.trim()
         if (cleaned.startsWith("stremio://", ignoreCase = true)) {
@@ -38,11 +36,6 @@ class StremioRepository(private val api: StremioApi) {
         val baseUrl = normalizeAddonBaseUrl(rawUrl)
         val manifestUrl = "$baseUrl/manifest.json"
         val manifest: AddonManifest = api.getManifest(manifestUrl)
-        manifest.catalogs.forEach { c ->
-            c.extra.firstOrNull { it.isRequired && !it.options.isNullOrEmpty() }?.let {
-                requiredExtra["$baseUrl|${c.type}|${c.id}"] = "${it.name}=${Uri.encode(it.options!!.first())}"
-            }
-        }
         InstalledAddon(
             baseUrl = baseUrl,
             manifestUrl = manifestUrl,
@@ -59,12 +52,11 @@ class StremioRepository(private val api: StremioApi) {
         val base = normalizeAddonBaseUrl(addonBaseUrl)
         val encodedType = Uri.encode(type)
         val encodedId = Uri.encode(catalogId)
-        val required = requiredExtra["$base|$type|$catalogId"]
         val url = if (!searchQuery.isNullOrBlank()) {
             val encodedSearch = Uri.encode(searchQuery.trim())
             "$base/catalog/$encodedType/$encodedId/search=$encodedSearch.json"
         } else {
-            if (required != null) "$base/catalog/$encodedType/$encodedId/$required.json" else "$base/catalog/$encodedType/$encodedId.json"
+            "$base/catalog/$encodedType/$encodedId.json"
         }
         api.getCatalog(url).metas
     }

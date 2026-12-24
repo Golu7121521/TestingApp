@@ -1,7 +1,5 @@
 package com.stremio.client.ui.screens
 
-import androidx.compose.material.icons.filled.ClosedCaption
-import androidx.compose.material.icons.filled.HighQuality
 import com.stremio.client.ui.components.Loader
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -161,9 +159,7 @@ fun PlayerScreen(
         }
     }
 
-    var softwareDecode by remember(streamUrl) { mutableStateOf(false) }
-
-    val trackSelector = remember(streamUrl, headers, softwareDecode) {
+    val trackSelector = remember(streamUrl, headers) {
         DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
@@ -177,17 +173,10 @@ fun PlayerScreen(
         }
     }
 
-    val exoPlayer = remember(streamUrl, headers, softwareDecode) {
+    val exoPlayer = remember(streamUrl, headers) {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             setEnableDecoderFallback(true)
-            if (softwareDecode) {
-                setMediaCodecSelector { mime, secure, tunneling ->
-                    androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
-                        .getDecoderInfos(mime, secure, tunneling)
-                        .sortedBy { it.hardwareAccelerated }
-                }
-            }
             setEnableAudioFloatOutput(false)
         }
 
@@ -231,42 +220,11 @@ fun PlayerScreen(
             }
     }
 
-    var subsOn by remember { mutableStateOf(true) }
-    var externalSub by remember(detail.selectedEpisodeId, detail.meta?.id) { mutableStateOf<String?>(null) }
-    var onlineSubs by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-    LaunchedEffect(detail.selectedEpisodeId, detail.meta?.id) {
-        val meta = detail.meta ?: return@LaunchedEffect
-        onlineSubs = onlineSubtitles(meta.type, detail.selectedEpisodeId ?: meta.id)
-    }
-
-    val tried = remember { mutableSetOf<String>() }
-    fun tryNext(): Boolean {
-        tried.add(streamUrl)
-        val next = viewModel.detailState.value.streams.mapNotNull { resolveStream(it, serverUrl, title) }
-            .firstOrNull { it.streamUrl !in tried } ?: return false
-        viewModel.setPlaybackRequest(next.streamUrl, next.title, next.fileIdx, next.headers)
-        return true
-    }
-
-    var formatTry by remember(streamUrl) { mutableIntStateOf(0) }
-
-    LaunchedEffect(exoPlayer, effectivePlayUrl, formatTry, externalSub) {
+    LaunchedEffect(exoPlayer, effectivePlayUrl) {
         if (!effectivePlayUrl.isNullOrBlank()) {
             playerErrorMessage = null
             isBuffering = true
-            val mime = when (formatTry) {
-                1 -> androidx.media3.common.MimeTypes.VIDEO_MP4 // plain file, format sniffed
-                2 -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
-                3 -> androidx.media3.common.MimeTypes.APPLICATION_MPD
-                else -> null
-            }
-            exoPlayer.setMediaItem(MediaItem.Builder().setUri(effectivePlayUrl).setMimeType(mime)
-                .setSubtitleConfigurations(listOfNotNull(externalSub?.let {
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(it))
-                        .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_SUBRIP)
-                        .setSelectionFlags(androidx.media3.common.C.SELECTION_FLAG_DEFAULT)
-                        .build()
-                })).build(), resumeAt)
+            exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl), resumeAt)
             exoPlayer.setPlaybackSpeed(speed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -284,29 +242,6 @@ fun PlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                // 3001..3004 are the "cannot read this format" errors
-                if (error.errorCode == 2004 && tryNext()) return
-                if ((error.errorCode == 4001 || error.errorCode == 4003) && softwareDecode && tryNext()) return
-                // 4001/4003: the hardware video decoder failed
-                if ((error.errorCode == 4001 || error.errorCode == 4003) && !softwareDecode) {
-                    resumeAt = exoPlayer.currentPosition
-                    softwareDecode = true
-                    return
-                }
-                if (error.errorCode == 4001 || error.errorCode == 4003) {
-                    playerErrorMessage = "This phone can't decode this video. Choose a 1080p or H.264 link."
-                    panel = "Server"
-                    return
-                }
-                if (error.errorCode in 3001..3004) {
-                    if (formatTry < 3) {
-                        formatTry++
-                    } else {
-                        playerErrorMessage = "This link isn't a playable video. Choose another server."
-                        panel = "Server"
-                    }
-                    return
-                }
                 val causeMsg = error.cause?.localizedMessage?.takeIf { it.isNotBlank() }
                 playerErrorMessage = buildString {
                     append("Playback error (${error.errorCodeName})")
@@ -400,11 +335,7 @@ fun PlayerScreen(
         onDispose { }
     }
 
-    DisposableEffect(Unit) {
-        onDispose { activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-    }
-
-    DisposableEffect(lifecycleOwner, exoPlayer) {
+    DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> exoPlayer.pause()
@@ -416,7 +347,7 @@ fun PlayerScreen(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             activity?.let { act ->
-                
+                act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                 val controller = WindowCompat.getInsetsController(act.window, act.window.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
@@ -426,11 +357,8 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer) {
         onDispose {
             exoPlayer.release()
+            if (isMagnet) TorrentStreamEngine.stopStreaming()
         }
-    }
-
-    DisposableEffect(streamUrl) {
-        onDispose { if (isMagnet) TorrentStreamEngine.stopStreaming() }
     }
 
     LaunchedEffect(exoPlayer) {
@@ -518,7 +446,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
-                    .background(Color(0xEE17171D), RoundedCornerShape(14.dp))
+                    .background(Color(0xEE12121A), RoundedCornerShape(14.dp))
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -644,8 +572,6 @@ fun PlayerScreen(
                 Text("${clock(position)} / ${clock(duration)}", color = Color.White, modifier = Modifier.weight(1f))
                 PlayerIcon(Icons.Default.Dns, "Server") { panel = "Server" }
                 PlayerIcon(Icons.Default.Audiotrack, "Audio") { panel = "Audio" }
-                PlayerIcon(Icons.Default.ClosedCaption, "Subtitles") { panel = "Subtitles" }
-                PlayerIcon(Icons.Default.HighQuality, "Quality") { panel = "Quality" }
                 PlayerIcon(Icons.Default.Speed, "Speed") { panel = "Speed" }
                 PlayerIcon(Icons.Default.AspectRatio, "Zoom") { resize = if (resize == AspectRatioFrameLayout.RESIZE_MODE_FIT) AspectRatioFrameLayout.RESIZE_MODE_ZOOM else AspectRatioFrameLayout.RESIZE_MODE_FIT }
                 PlayerIcon(Icons.Default.Lock, "Lock") { locked = true; controls = false }
@@ -661,7 +587,7 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 72.dp, start = 16.dp, end = 16.dp)
-                    .background(Color(0xEE17171D), RoundedCornerShape(12.dp))
+                    .background(Color(0xEE12121A), RoundedCornerShape(12.dp))
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -683,7 +609,7 @@ fun PlayerScreen(
             // 50% black rounded box behind every list
             LazyColumn(
                 Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 80.dp).width(300.dp).heightIn(max = 280.dp)
-                    .background(Color.Black.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(16.dp)
+                    .background(Color(0xEE12121A), RoundedCornerShape(18.dp)).padding(16.dp)
             ) {
                 item { Text(open, color = Color.White, style = MaterialTheme.typography.titleLarge) }
                 when (open) {
@@ -698,60 +624,6 @@ fun PlayerScreen(
                         item {
                             TextButton(onClick = { viewModel.reloadStreams(detail.meta?.type ?: "movie") }, enabled = !detail.isLoadingStreams) {
                                 Text(if (detail.isLoadingStreams) "Loading links…" else "Reload links")
-                            }
-                        }
-                    }
-                    "Subtitles" -> {
-                        item {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text(if (subsOn) "On" else "Off", color = Color.White, modifier = Modifier.weight(1f))
-                                androidx.compose.material3.Switch(checked = subsOn, onCheckedChange = {
-                                    subsOn = it
-                                    trackSelector.setParameters(trackSelector.buildUponParameters().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, !it))
-                                })
-                            }
-                        }
-                        items(exoPlayer.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_TEXT }) { g ->
-                            val f = g.getTrackFormat(0)
-                            PanelRow(f.label ?: f.language ?: "Built-in subtitle", g.isSelected) {
-                                subsOn = true
-                                trackSelector.setParameters(trackSelector.buildUponParameters()
-                                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
-                                    .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, 0)))
-                                panel = null
-                            }
-                        }
-                        items(onlineSubs) { (name, url) ->
-                            PanelRow(name, url == externalSub) {
-                                subsOn = true
-                                resumeAt = exoPlayer.currentPosition
-                                trackSelector.setParameters(trackSelector.buildUponParameters()
-                                    .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, false)
-                                    .clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_TEXT))
-                                externalSub = url
-                                panel = null
-                            }
-                        }
-                    }
-                    "Quality" -> {
-                        val video = exoPlayer.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
-                        item {
-                            PanelRow("Auto", false) {
-                                trackSelector.setParameters(trackSelector.buildUponParameters().clearOverridesOfType(androidx.media3.common.C.TRACK_TYPE_VIDEO))
-                                panel = null
-                            }
-                        }
-                        items(video.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }) { (g, i) ->
-                            PanelRow("${g.getTrackFormat(i).height}p (this link)", g.isTrackSelected(i)) {
-                                trackSelector.setParameters(trackSelector.buildUponParameters().setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)))
-                                panel = null
-                            }
-                        }
-                        items(detail.streams.mapNotNull { src -> resolveStream(src, serverUrl, title)?.let { src to it } }.sortedBy { qualityOf(it.first) }) { (src, req) ->
-                            PanelRow("${qualityOf(src)} • ${src.addonName}", req.streamUrl == streamUrl) {
-                                resumeAt = exoPlayer.currentPosition
-                                viewModel.setPlaybackRequest(req.streamUrl, req.title, req.fileIdx, req.headers)
-                                panel = null
                             }
                         }
                     }
@@ -795,18 +667,3 @@ private fun clock(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
-
-/** OpenSubtitles (Stremio addon): label to .srt url, Hindi and English first. */
-private suspend fun onlineSubtitles(type: String, id: String): List<Pair<String, String>> =
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        runCatching {
-            val request = okhttp3.Request.Builder().url("https://opensubtitles-v3.strem.io/subtitles/$type/$id.json").build()
-            val array = NetworkModule.okHttpClient.newCall(request).execute().use { org.json.JSONObject(it.body!!.string()).getJSONArray("subtitles") }
-            val names = mapOf("hin" to "Hindi", "eng" to "English")
-            (0 until array.length()).map { array.getJSONObject(it) }
-                .filter { it.optString("lang") in names }
-                .sortedByDescending { it.optString("lang") == "hin" }
-                .groupBy { it.optString("lang") }
-                .flatMap { (lang, list) -> list.take(4).mapIndexed { i, o -> "${names[lang]} ${i + 1} (online)" to o.getString("url") } }
-        }.getOrDefault(emptyList())
-    }
