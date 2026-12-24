@@ -159,7 +159,9 @@ fun PlayerScreen(
         }
     }
 
-    val trackSelector = remember(streamUrl, headers) {
+    var softwareDecode by remember(streamUrl) { mutableStateOf(false) }
+
+    val trackSelector = remember(streamUrl, headers, softwareDecode) {
         DefaultTrackSelector(context).apply {
             setParameters(
                 buildUponParameters()
@@ -173,10 +175,17 @@ fun PlayerScreen(
         }
     }
 
-    val exoPlayer = remember(streamUrl, headers) {
+    val exoPlayer = remember(streamUrl, headers, softwareDecode) {
         val renderersFactory = DefaultRenderersFactory(context).apply {
             setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             setEnableDecoderFallback(true)
+            if (softwareDecode) {
+                setMediaCodecSelector { mime, secure, tunneling ->
+                    androidx.media3.exoplayer.mediacodec.MediaCodecSelector.DEFAULT
+                        .getDecoderInfos(mime, secure, tunneling)
+                        .sortedBy { it.hardwareAccelerated }
+                }
+            }
             setEnableAudioFloatOutput(false)
         }
 
@@ -220,11 +229,19 @@ fun PlayerScreen(
             }
     }
 
-    LaunchedEffect(exoPlayer, effectivePlayUrl) {
+    var formatTry by remember(streamUrl) { mutableIntStateOf(0) }
+
+    LaunchedEffect(exoPlayer, effectivePlayUrl, formatTry) {
         if (!effectivePlayUrl.isNullOrBlank()) {
             playerErrorMessage = null
             isBuffering = true
-            exoPlayer.setMediaItem(MediaItem.fromUri(effectivePlayUrl), resumeAt)
+            val mime = when (formatTry) {
+                1 -> androidx.media3.common.MimeTypes.VIDEO_MP4 // plain file, format sniffed
+                2 -> androidx.media3.common.MimeTypes.APPLICATION_M3U8
+                3 -> androidx.media3.common.MimeTypes.APPLICATION_MPD
+                else -> null
+            }
+            exoPlayer.setMediaItem(MediaItem.Builder().setUri(effectivePlayUrl).setMimeType(mime).build(), resumeAt)
             exoPlayer.setPlaybackSpeed(speed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -242,6 +259,27 @@ fun PlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
+                // 3001..3004 are the "cannot read this format" errors
+                // 4001/4003: the hardware video decoder failed
+                if ((error.errorCode == 4001 || error.errorCode == 4003) && !softwareDecode) {
+                    resumeAt = exoPlayer.currentPosition
+                    softwareDecode = true
+                    return
+                }
+                if (error.errorCode == 4001 || error.errorCode == 4003) {
+                    playerErrorMessage = "This phone can't decode this video. Choose a 1080p or H.264 link."
+                    panel = "Server"
+                    return
+                }
+                if (error.errorCode in 3001..3004) {
+                    if (formatTry < 3) {
+                        formatTry++
+                    } else {
+                        playerErrorMessage = "This link isn't a playable video. Choose another server."
+                        panel = "Server"
+                    }
+                    return
+                }
                 val causeMsg = error.cause?.localizedMessage?.takeIf { it.isNotBlank() }
                 playerErrorMessage = buildString {
                     append("Playback error (${error.errorCodeName})")
@@ -335,7 +373,7 @@ fun PlayerScreen(
         onDispose { }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, exoPlayer) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> exoPlayer.pause()
@@ -357,8 +395,11 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer) {
         onDispose {
             exoPlayer.release()
-            if (isMagnet) TorrentStreamEngine.stopStreaming()
         }
+    }
+
+    DisposableEffect(streamUrl) {
+        onDispose { if (isMagnet) TorrentStreamEngine.stopStreaming() }
     }
 
     LaunchedEffect(exoPlayer) {
