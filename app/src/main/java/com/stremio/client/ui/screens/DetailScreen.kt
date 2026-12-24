@@ -1,5 +1,7 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.RelatedSection
+import com.stremio.client.ui.components.PlayLoading
 import androidx.compose.runtime.remember
 import com.stremio.client.ui.components.CastSection
 import com.stremio.client.ui.components.History
@@ -80,6 +82,7 @@ import com.stremio.client.ui.viewmodel.MainViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
+    onOpenMeta: (String, String) -> Unit,
     addonBaseUrl: String,
     type: String,
     metaId: String,
@@ -130,7 +133,10 @@ fun DetailScreen(
 
     if (sheet) {
         ModalBottomSheet(onDismissRequest = { sheet = false }) {
-            val links = state.streams.filter { it.stream.isDirectHttpStream || it.stream.isTorrentStream }
+            val links = state.streams.filter {
+                val url = it.stream.url.orEmpty()
+                it.stream.isTorrentStream || (it.stream.isDirectHttpStream && ".m3u8" !in url && ".mpd" !in url)
+            }
             listOf(
                 Triple(links.flatMap { languagesOf(it) }.distinct(), lang) { v: String -> lang = v },
                 Triple(links.map { qualityOf(it) }.distinct(), quality) { v: String -> quality = v }
@@ -181,7 +187,7 @@ fun DetailScreen(
                                 onClick = { pendingPlay = true; viewModel.ensureStreams(type) },
                                 modifier = Modifier.weight(1f).height(52.dp)
                             ) {
-                                if (pendingPlay) Loader(Modifier.size(24.dp)) else {
+                                if (pendingPlay) PlayLoading() else {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Text("Play", fontWeight = FontWeight.Bold)
                                 }
@@ -198,6 +204,7 @@ fun DetailScreen(
                     }
 
                     item { CastSection(metaId, type) }
+                    item { RelatedSection(metaId, type, onOpenMeta) }
 
                     if (!meta.description.isNullOrBlank()) {
                         item { Synopsis(meta.description) }

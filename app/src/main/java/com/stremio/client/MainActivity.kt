@@ -19,6 +19,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
         )
+        coil.Coil.setImageLoader(
+            coil.ImageLoader.Builder(applicationContext)
+                .okHttpClient(com.stremio.client.data.network.NetworkModule.okHttpClient)
+                .build()
+        )
         setContent {
             StremioClientTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {

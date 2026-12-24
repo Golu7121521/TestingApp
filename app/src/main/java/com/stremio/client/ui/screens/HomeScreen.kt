@@ -1,8 +1,8 @@
 package com.stremio.client.ui.screens
 
+import com.stremio.client.ui.components.HomeFeed
 import androidx.compose.ui.graphics.graphicsLayer
 import com.stremio.client.ui.components.History
-import com.stremio.client.ui.components.TmdbShelf
 import com.stremio.client.ui.components.Loader
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -128,68 +128,16 @@ fun HomeScreen(
 
             searchMode -> EmptyState("Search", "Type a movie or series name.")
 
-            state.isLoadingAddons -> Loading()
-
-            state.catalogs.isEmpty() -> EmptyState(
-                title = state.errorMessage ?: "Your cinema is empty",
-                subtitle = "Open Settings, then Plugins and addons."
-            )
-
-            else -> {
-                val featuredRow = state.catalogs.take(3).firstOrNull {
-                    !rows[viewModel.rowKey(it)]?.items.isNullOrEmpty()
-                }
-                val featured = featuredRow?.let { rows[viewModel.rowKey(it)]?.items?.take(5) }.orEmpty()
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 110.dp),
-                    verticalArrangement = Arrangement.spacedBy(24.dp)
-                ) {
-                    item {
-                        Column(Modifier.statusBarsPadding().padding(start = 20.dp, top = 12.dp)) {
-                            Text("Aaj kya dekhein?", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black)
-                            Text("Your personal cinema", color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                    if (featuredRow != null) {
-                        item {
-                            HeroPager(featured) { meta ->
-                                onMetaClick(
-                                    featuredRow.addonBaseUrl,
-                                    meta.type.ifBlank { featuredRow.catalog.type },
-                                    meta.id
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        val recent = History.read(androidx.compose.ui.platform.LocalContext.current, "recent")
-                        if (recent.isNotEmpty()) Column {
-                            SectionHeader("Continue watching", Modifier.padding(start = 16.dp, bottom = 10.dp))
-                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(recent) { e -> PosterCard(e[3], e[4], "", null, modifier = Modifier.width(100.dp)) { onMetaClick(e[0], e[1], e[2]) } }
-                            }
-                        }
-                    }
-                    val open = { id: String -> onMetaClick("https://v3-cinemeta.strem.io", "movie", id) }
-                    item { TmdbShelf("Top 10 today", "trending/movie/day", true, open) }
-                    item { TmdbShelf("Hindi hits", "discover/movie?with_original_language=hi&sort_by=popularity.desc", false, open) }
-                    item { TmdbShelf("All time best", "movie/top_rated", false, open) }
-                    items(state.catalogs) { item ->
-                        CatalogRow(
-                            item = item,
-                            row = rows[viewModel.rowKey(item)],
-                            onLoad = { viewModel.loadRow(item) },
-                            onRetry = { viewModel.loadRow(item, force = true) },
-                            onSeeAll = { title ->
-                                onCatalogClick(item.addonBaseUrl, item.catalog.type, item.catalog.id, title)
-                            },
-                            onMetaClick = { meta ->
-                                onMetaClick(item.addonBaseUrl, meta.type.ifBlank { item.catalog.type }, meta.id)
-                            }
-                        )
-                    }
+            else -> HomeFeed(onOpen = { t, id -> onMetaClick("https://v3-cinemeta.strem.io", t, id) }) {
+                items(state.catalogs) { item ->
+                    CatalogRow(
+                        item = item,
+                        row = rows[viewModel.rowKey(item)],
+                        onLoad = { viewModel.loadRow(item) },
+                        onRetry = { viewModel.loadRow(item, force = true) },
+                        onSeeAll = { title -> onCatalogClick(item.addonBaseUrl, item.catalog.type, item.catalog.id, title) },
+                        onMetaClick = { meta -> onMetaClick(item.addonBaseUrl, meta.type.ifBlank { item.catalog.type }, meta.id) }
+                    )
                 }
             }
         }
