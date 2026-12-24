@@ -142,7 +142,6 @@ fun AppNavigation(viewModel: MainViewModel = viewModel()) {
             val metaId = Uri.decode(backStackEntry.arguments?.getString("metaId").orEmpty())
 
             DetailScreen(
-                onOpenMeta = { t, i -> openMeta("https://v3-cinemeta.strem.io", t, i) },
                 addonBaseUrl = addonBaseUrl,
                 type = type,
                 metaId = metaId,

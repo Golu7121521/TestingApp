@@ -27,7 +27,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             StremioClientTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    AppNavigation()
+                    com.stremio.client.ui.components.NoPressEffect { AppNavigation() }
                 }
             }
         }

@@ -239,6 +239,15 @@ fun PlayerScreen(
         onlineSubs = onlineSubtitles(meta.type, detail.selectedEpisodeId ?: meta.id)
     }
 
+    val tried = remember { mutableSetOf<String>() }
+    fun tryNext(): Boolean {
+        tried.add(streamUrl)
+        val next = viewModel.detailState.value.streams.mapNotNull { resolveStream(it, serverUrl, title) }
+            .firstOrNull { it.streamUrl !in tried } ?: return false
+        viewModel.setPlaybackRequest(next.streamUrl, next.title, next.fileIdx, next.headers)
+        return true
+    }
+
     var formatTry by remember(streamUrl) { mutableIntStateOf(0) }
 
     LaunchedEffect(exoPlayer, effectivePlayUrl, formatTry, externalSub) {
@@ -276,6 +285,8 @@ fun PlayerScreen(
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
                 // 3001..3004 are the "cannot read this format" errors
+                if (error.errorCode == 2004 && tryNext()) return
+                if ((error.errorCode == 4001 || error.errorCode == 4003) && softwareDecode && tryNext()) return
                 // 4001/4003: the hardware video decoder failed
                 if ((error.errorCode == 4001 || error.errorCode == 4003) && !softwareDecode) {
                     resumeAt = exoPlayer.currentPosition

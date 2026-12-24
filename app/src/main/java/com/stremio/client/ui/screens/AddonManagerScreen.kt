@@ -1,5 +1,6 @@
 package com.stremio.client.ui.screens
 
+import androidx.compose.ui.draw.scale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -149,6 +150,12 @@ fun AddonManagerScreen(
                                 )
                             }
                         }
+                        var on by remember(addon.manifestUrl) { mutableStateOf(!viewModel.isDisabled(addon.manifestUrl)) }
+                        androidx.compose.material3.Switch(
+                            checked = on,
+                            onCheckedChange = { on = it; viewModel.setAddonEnabled(addon.manifestUrl, it) },
+                            modifier = Modifier.scale(0.7f)
+                        )
                         IconButton(onClick = { viewModel.removeAddon(addon.manifestUrl) }) {
                             Icon(
                                 imageVector = Icons.Default.Delete,

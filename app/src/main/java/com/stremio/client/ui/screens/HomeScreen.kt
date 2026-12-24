@@ -1,6 +1,5 @@
 package com.stremio.client.ui.screens
 
-import com.stremio.client.ui.components.HomeFeed
 import androidx.compose.ui.graphics.graphicsLayer
 import com.stremio.client.ui.components.History
 import com.stremio.client.ui.components.Loader
@@ -128,16 +127,37 @@ fun HomeScreen(
 
             searchMode -> EmptyState("Search", "Type a movie or series name.")
 
-            else -> HomeFeed(onOpen = { t, id -> onMetaClick("https://v3-cinemeta.strem.io", t, id) }) {
-                items(state.catalogs) { item ->
-                    CatalogRow(
-                        item = item,
-                        row = rows[viewModel.rowKey(item)],
-                        onLoad = { viewModel.loadRow(item) },
-                        onRetry = { viewModel.loadRow(item, force = true) },
-                        onSeeAll = { title -> onCatalogClick(item.addonBaseUrl, item.catalog.type, item.catalog.id, title) },
-                        onMetaClick = { meta -> onMetaClick(item.addonBaseUrl, meta.type.ifBlank { item.catalog.type }, meta.id) }
-                    )
+            state.isLoadingAddons -> Loading()
+
+            state.catalogs.isEmpty() -> EmptyState(state.errorMessage ?: "No catalogs", "Add or switch on an addon in Settings.")
+
+            else -> {
+                val featuredRow = state.catalogs.take(3).firstOrNull { !rows[viewModel.rowKey(it)]?.items.isNullOrEmpty() }
+                val recent = History.read(androidx.compose.ui.platform.LocalContext.current, "recent")
+                LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                    if (featuredRow != null) item {
+                        HeroPager(rows[viewModel.rowKey(featuredRow)]?.items?.take(5).orEmpty()) { meta ->
+                            onMetaClick(featuredRow.addonBaseUrl, meta.type.ifBlank { featuredRow.catalog.type }, meta.id)
+                        }
+                    }
+                    if (recent.isNotEmpty()) item {
+                        Column {
+                            SectionHeader("Continue watching", Modifier.padding(start = 16.dp, bottom = 10.dp))
+                            LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                items(recent) { e -> PosterCard(e[3], e[4], "", null, modifier = Modifier.width(100.dp)) { onMetaClick(e[0], e[1], e[2]) } }
+                            }
+                        }
+                    }
+                    items(state.catalogs) { item ->
+                        CatalogRow(
+                            item = item,
+                            row = rows[viewModel.rowKey(item)],
+                            onLoad = { viewModel.loadRow(item) },
+                            onRetry = { viewModel.loadRow(item, force = true) },
+                            onSeeAll = { title -> onCatalogClick(item.addonBaseUrl, item.catalog.type, item.catalog.id, title) },
+                            onMetaClick = { meta -> onMetaClick(item.addonBaseUrl, meta.type.ifBlank { item.catalog.type }, meta.id) }
+                        )
+                    }
                 }
             }
         }

@@ -44,7 +44,7 @@ object NetworkModule {
             override fun lookup(hostname: String): List<java.net.InetAddress> {
                 // Home network names stay with the system resolver
                 if (hostname == "localhost" || '.' !in hostname || hostname.endsWith(".local")) return okhttp3.Dns.SYSTEM.lookup(hostname)
-                for (resolver in resolvers) runCatching { return resolver.lookup(hostname) }
+                for (resolver in resolvers) runCatching { return resolver.lookup(hostname).sortedBy { it is java.net.Inet6Address } }
                 return okhttp3.Dns.SYSTEM.lookup(hostname)
             }
         }
@@ -71,12 +71,5 @@ object NetworkModule {
             .create(StremioApi::class.java)
     }
 
-    val tmdbApi: TmdbApi by lazy {
-        Retrofit.Builder()
-            .baseUrl("https://api.themoviedb.org/3/")
-            .client(okHttpClient)
-            .addConverterFactory(json.asConverterFactory(contentType))
-            .build()
-            .create(TmdbApi::class.java)
-    }
+
 }

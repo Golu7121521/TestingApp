@@ -1,9 +1,7 @@
 package com.stremio.client.ui.screens
 
-import com.stremio.client.ui.components.RelatedSection
 import com.stremio.client.ui.components.PlayLoading
 import androidx.compose.runtime.remember
-import com.stremio.client.ui.components.CastSection
 import com.stremio.client.ui.components.History
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.heightIn
@@ -82,7 +80,6 @@ import com.stremio.client.ui.viewmodel.MainViewModel
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DetailScreen(
-    onOpenMeta: (String, String) -> Unit,
     addonBaseUrl: String,
     type: String,
     metaId: String,
@@ -203,8 +200,15 @@ fun DetailScreen(
                         }
                     }
 
-                    item { CastSection(metaId, type) }
-                    item { RelatedSection(metaId, type, onOpenMeta) }
+                    if (meta.videos.isNotEmpty()) {
+                        item {
+                            Episodes(
+                                videos = meta.videos,
+                                selectedId = state.selectedEpisodeId,
+                                onSelect = { viewModel.selectEpisode(type, it) }
+                            )
+                        }
+                    }
 
                     if (!meta.description.isNullOrBlank()) {
                         item { Synopsis(meta.description) }
@@ -223,17 +227,7 @@ fun DetailScreen(
                         }
                     }
 
-                    if (meta.videos.isNotEmpty()) {
-                        item {
-                            Episodes(
-                                videos = meta.videos,
-                                selectedId = state.selectedEpisodeId,
-                                onSelect = { viewModel.selectEpisode(type, it) }
-                            )
-                        }
-                    }
                 }
-
             }
         }
 

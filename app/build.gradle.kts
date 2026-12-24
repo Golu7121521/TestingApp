@@ -14,10 +14,6 @@ val localProps = Properties().apply {
     }
 }
 
-val tmdbApiKey: String = System.getenv("TMDB_API_KEY")?.takeIf { it.isNotBlank() }
-    ?: localProps.getProperty("tmdb.api.key")?.takeIf { it.isNotBlank() }
-    ?: "bda15b72d8122a53b19ef34ab5f04523"
-
 android {
     namespace = "com.stremio.client"
     compileSdk = 35
@@ -29,7 +25,6 @@ android {
         versionCode = 6
         versionName = "1.5.0"
 
-        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     }
 
     splits {

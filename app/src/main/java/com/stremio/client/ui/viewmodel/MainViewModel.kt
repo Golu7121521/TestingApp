@@ -16,7 +16,6 @@ import com.stremio.client.data.model.StreamSource
 import com.stremio.client.data.network.NetworkModule
 import com.stremio.client.data.repository.PluginRepoParser
 import com.stremio.client.data.repository.StremioRepository
-import com.stremio.client.data.repository.TmdbRepository
 import com.stremio.client.data.scraper.JsScraperEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -77,11 +76,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsDataStore = SettingsDataStore(application)
     private val stremioRepository = StremioRepository(NetworkModule.stremioApi)
     private val pluginRepoParser = PluginRepoParser(NetworkModule.stremioApi, stremioRepository)
-    private val tmdbRepository = TmdbRepository(NetworkModule.tmdbApi)
     private val jsScraperEngine = JsScraperEngine(application.applicationContext)
 
-    val tmdbApiKey: StateFlow<String> = settingsDataStore.tmdbApiKeyFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
 
     val streamingServerUrl: StateFlow<String> = settingsDataStore.streamingServerUrlFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "")
@@ -109,10 +105,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val result = stremioRepository.fetchCatalog(item.addonBaseUrl, item.catalog.type, item.catalog.id)
             val row = CatalogRowState(items = result.getOrNull(), failed = result.isFailure)
             _catalogRows.update { it + (key to row) }
-            row.items?.let { items ->
-                val arted = tmdbRepository.withPosters(items.take(20)) + items.drop(20)
-                _catalogRows.update { it + (key to row.copy(items = arted)) }
-            }
         }
     }
 
@@ -180,7 +172,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val catalogs = loaded.flatMap { addon ->
             addon.manifest.catalogs
-                .filter { catalog -> catalog.extra.none { it.isRequired } }
+                .filter { c -> !isDisabled(addon.manifestUrl) && c.extra.none { it.isRequired && it.options.isNullOrEmpty() } }
                 .map { catalog ->
                     CatalogCardItem(
                         addonBaseUrl = addon.baseUrl,
@@ -190,6 +182,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
         }
         _catalogRows.value = emptyMap()
+        streamCache.clear()
+        detailCache.clear()
+        detailKey = null
         _homeState.value = _homeState.value.copy(
             addons = loaded,
             catalogs = catalogs,
@@ -215,7 +210,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _homeState.value = _homeState.value.copy(isSearching = true, errorMessage = null)
             val addons = _homeState.value.addons
             val results = coroutineScope {
-                addons.flatMap { addon ->
+                addons.filter { !isDisabled(it.manifestUrl) }.flatMap { addon ->
                     addon.manifest.catalogs
                         .filter { it.supportsSearch() }
                         .take(2)
@@ -233,7 +228,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }.awaitAll().flatten().distinctBy { it.second.id }
             }
             _homeState.value = _homeState.value.copy(
-                searchResults = results.map { it.first }.zip(tmdbRepository.withPosters(results.map { it.second })),
+                searchResults = results,
                 searchedQuery = query,
                 isSearching = false
             )
@@ -250,7 +245,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             stremioRepository.fetchCatalog(addonBaseUrl, type, catalogId)
                 .onSuccess { metas ->
                     _catalogState.value = _catalogState.value.copy(
-                        items = tmdbRepository.withPosters(metas),
+                        items = metas,
                         isLoading = false
                     )
                 }
@@ -304,11 +299,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _detailState.value = DetailUiState(isLoadingMeta = true, isLoadingStreams = false)
             currentResolvedTmdbId = null
 
-            val metaResult = stremioRepository.fetchMeta(addonBaseUrl, type, id)
-            val rawMeta = metaResult.getOrNull() ?: MetaDetail(id = id, type = type, name = id)
-            val apiKey = settingsDataStore.tmdbApiKeyFlow.first()
-            val enrichedMeta = tmdbRepository.enrichMeta(rawMeta, apiKey)
-            currentResolvedTmdbId = tmdbRepository.resolveTmdbId(enrichedMeta, apiKey)
+            var found = stremioRepository.fetchMeta(addonBaseUrl, type, id).getOrNull()
+            for (addon in _homeState.value.addons.filter { it.manifest.hasResource("meta") && !isDisabled(it.manifestUrl) }) {
+                if (found != null) break
+                found = stremioRepository.fetchMeta(addon.baseUrl, type, id).getOrNull()
+            }
+            val rawMeta = found ?: MetaDetail(id = id, type = type, name = id)
+            // Plugin scrapers need the TMDB number, which addon metadata supplies
+            currentResolvedTmdbId = rawMeta.moviedb_id?.toString()?.trim('"')?.toIntOrNull()
+                ?: id.takeIf { it.startsWith("tmdb:") }?.split(":")?.getOrNull(1)?.toIntOrNull()
+            val enrichedMeta = rawMeta
 
             val firstVideo = if (type == "series" && enrichedMeta.videos.isNotEmpty()) {
                 enrichedMeta.videos.first()
@@ -349,35 +349,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _detailState.value = _detailState.value.copy(streams = it, isLoadingStreams = false)
             return@coroutineScope
         }
-        val addons = _homeState.value.addons
+        val addons = _homeState.value.addons.filter { !isDisabled(it.manifestUrl) }
         val repos = settingsDataStore.pluginReposFlow.first()
         val jsScrapers = repos.flatMap { it.plugins }.filter { it.isJsScraper && it.enabled }
         val tmdbId = currentResolvedTmdbId
-
-        val stremioDeferred = async {
-            stremioRepository.fetchStreamsFromAllAddons(addons, type, targetId)
+        fun publish(more: List<StreamSource>) {
+            _detailState.value = _detailState.value.copy(streams = _detailState.value.streams + more)
         }
-
-        val scraperDeferred = async {
-            if (tmdbId != null && jsScrapers.isNotEmpty()) {
-                jsScraperEngine.fetchStreamsFromScrapers(
-                    scrapers = jsScrapers,
-                    tmdbId = tmdbId,
-                    mediaType = type,
-                    season = season,
-                    episode = episode
-                )
-            } else {
-                emptyList()
+        _detailState.value = _detailState.value.copy(streams = emptyList())
+        coroutineScope {
+            addons.forEach { addon -> launch { publish(stremioRepository.fetchStreamsFromAllAddons(listOf(addon), type, targetId)) } }
+            if (tmdbId != null && jsScrapers.isNotEmpty()) launch {
+                publish(jsScraperEngine.fetchStreamsFromScrapers(scrapers = jsScrapers, tmdbId = tmdbId, mediaType = type, season = season, episode = episode))
             }
         }
-
-        val combined = stremioDeferred.await() + scraperDeferred.await()
+        val combined = _detailState.value.streams
         if (combined.isNotEmpty()) streamCache[targetId] = combined
-        _detailState.value = _detailState.value.copy(
-            streams = combined,
-            isLoadingStreams = false
-        )
+        _detailState.value = _detailState.value.copy(isLoadingStreams = false)
+    }
+
+    private val disabledPrefs = application.getSharedPreferences("disabled_addons", 0)
+    fun isDisabled(manifestUrl: String) = disabledPrefs.getBoolean(manifestUrl, false)
+    fun setAddonEnabled(manifestUrl: String, enabled: Boolean) {
+        disabledPrefs.edit().putBoolean(manifestUrl, !enabled).apply()
+        refreshAddons()
     }
 
     fun addAddon(rawUrl: String) {
@@ -437,11 +432,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _addonActionStatus.value = null
     }
 
-    fun saveTmdbApiKey(apiKey: String) {
-        viewModelScope.launch {
-            settingsDataStore.setTmdbApiKey(apiKey)
-        }
-    }
 
     fun saveStreamingServerUrl(url: String) {
         viewModelScope.launch {
