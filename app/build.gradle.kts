@@ -20,7 +20,7 @@ val tmdbApiKey: String = System.getenv("TMDB_API_KEY")?.takeIf { it.isNotBlank()
 
 android {
     namespace = "com.stremio.client"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.stremio.client"
