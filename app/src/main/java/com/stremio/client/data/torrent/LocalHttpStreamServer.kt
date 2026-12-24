@@ -13,7 +13,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class LocalHttpStreamServer(
     private val file: File,
-    private val totalSize: Long
+    private val totalSize: Long,
+    /** Waits for the piece at this offset, returns how many bytes from there are safe to read (0 = not yet). */
+    private val readable: (Long) -> Long
 ) {
     private var serverSocket: ServerSocket? = null
     private val running = AtomicBoolean(false)
@@ -106,7 +108,14 @@ class LocalHttpStreamServer(
                     val buffer = ByteArray(64 * 1024)
                     var remaining = contentLength
                     while (remaining > 0 && running.get()) {
-                        val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                        val pos = raf.filePointer
+                        val ready = readable(pos)
+                        if (ready <= 0) {
+                            if (sock.isClosed) break
+                            Thread.sleep(200)
+                            continue
+                        }
+                        val toRead = minOf(buffer.size.toLong(), remaining, ready).toInt()
                         val read = raf.read(buffer, 0, toRead)
                         if (read == -1) {
                             Thread.sleep(250)

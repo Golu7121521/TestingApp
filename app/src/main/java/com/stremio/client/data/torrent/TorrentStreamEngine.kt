@@ -84,6 +84,12 @@ object TorrentStreamEngine {
                 val targetRelPath = files.filePath(targetIndex)
                 val targetSize = files.fileSize(targetIndex)
 
+                val ext = targetRelPath.substringAfterLast('.', "").lowercase()
+                if (ext !in setOf("mp4", "mkv", "avi", "webm", "mov", "m4v", "ts")) {
+                    _playbackState.value = TorrentPlaybackState(errorMessage = "This torrent has no playable video (.$ext file). Choose another link.")
+                    return@launch
+                }
+
                 sm.download(torrentInfo, streamDir)
 
                 var handle: TorrentHandle? = null
@@ -111,7 +117,24 @@ object TorrentStreamEngine {
                 th.resume()
 
                 val targetFile = File(streamDir, targetRelPath)
-                val minBufferBytes = minOf(3L * 1024L * 1024L, maxOf(targetSize / 20L, 512L * 1024L))
+                // A file on disk can be full of holes, so only serve pieces that have really arrived
+                val offset = files.fileOffset(targetIndex)
+                val pieceLen = torrentInfo.pieceLength().toLong()
+                val firstPiece = (offset / pieceLen).toInt()
+                val lastPiece = ((offset + targetSize - 1) / pieceLen).toInt()
+                th.setPieceDeadline(firstPiece, 0)
+                th.setPieceDeadline(lastPiece, 500)
+                val readable: (Long) -> Long = { pos ->
+                    runCatching {
+                        val piece = ((offset + pos) / pieceLen).toInt()
+                        if (th.havePiece(piece)) {
+                            (piece + 1) * pieceLen - (offset + pos)
+                        } else {
+                            for (i in 0..3) if (piece + i <= lastPiece) th.setPieceDeadline(piece + i, i * 300)
+                            0L
+                        }
+                    }.getOrDefault(0L)
+                }
                 var serverUrl: String? = null
 
                 while (isActive) {
@@ -120,12 +143,11 @@ object TorrentStreamEngine {
                     val speedKbps = status.downloadRate() / 1024
                     val peers = status.numPeers()
                     val seeds = status.numSeeds()
-                    val downloadedBytes = if (targetFile.exists()) targetFile.length() else 0L
 
                     if (serverUrl == null && targetFile.exists() &&
-                        (downloadedBytes >= minBufferBytes || progress >= 5)
+                        th.havePiece(firstPiece)
                     ) {
-                        val server = LocalHttpStreamServer(targetFile, targetSize)
+                        val server = LocalHttpStreamServer(targetFile, targetSize, readable)
                         localServer = server
                         serverUrl = server.start()
                     }
