@@ -110,6 +110,7 @@ data class MetaDetail(
     val year: String? = null,
     val imdbRating: String? = null,
     val runtime: String? = null,
+    val imdb_id: String? = null,
     val moviedb_id: kotlinx.serialization.json.JsonElement? = null,
     val genres: List<String> = emptyList(),
     val cast: List<String> = emptyList(),

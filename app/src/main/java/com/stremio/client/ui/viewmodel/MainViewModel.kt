@@ -151,6 +151,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            val flags = getApplication<Application>().getSharedPreferences("migrations", 0)
+            if (!flags.getBoolean("nuvio_default", false)) {
+                val previous = "https://v3-cinemeta.strem.io/manifest.json"
+                if (previous in settingsDataStore.addonUrlsFlow.first()) {
+                    settingsDataStore.addAddonUrl("https://catalog.nuvio.tv/manifest.json")
+                    settingsDataStore.removeAddonUrl(previous)
+                }
+                flags.edit().putBoolean("nuvio_default", true).apply()
+            }
             settingsDataStore.addonUrlsFlow.collect { urls ->
                 loadInstalledAddons(urls)
             }
@@ -349,6 +358,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _detailState.value = _detailState.value.copy(streams = it, isLoadingStreams = false)
             return@coroutineScope
         }
+        val imdb = _detailState.value.meta?.imdb_id?.takeIf { it.startsWith("tt") }
+        val streamId = if (imdb != null && targetId.startsWith("tmdb:")) {
+            (listOf(imdb) + targetId.split(":").drop(2)).joinToString(":")
+        } else targetId
         val addons = _homeState.value.addons.filter { !isDisabled(it.manifestUrl) }
         val repos = settingsDataStore.pluginReposFlow.first()
         val jsScrapers = repos.flatMap { it.plugins }.filter { it.isJsScraper && it.enabled }
@@ -358,7 +371,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         _detailState.value = _detailState.value.copy(streams = emptyList())
         coroutineScope {
-            addons.forEach { addon -> launch { publish(stremioRepository.fetchStreamsFromAllAddons(listOf(addon), type, targetId)) } }
+            addons.forEach { addon -> launch { publish(stremioRepository.fetchStreamsFromAllAddons(listOf(addon), type, streamId)) } }
             if (tmdbId != null && jsScrapers.isNotEmpty()) launch {
                 publish(jsScraperEngine.fetchStreamsFromScrapers(scrapers = jsScrapers, tmdbId = tmdbId, mediaType = type, season = season, episode = episode))
             }

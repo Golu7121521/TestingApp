@@ -22,7 +22,7 @@ class SettingsDataStore(private val context: Context) {
         private val ADDON_URLS_KEY = stringSetPreferencesKey("installed_addon_urls")
         private val STREAMING_SERVER_URL_KEY = stringPreferencesKey("streaming_server_url")
         private val PLUGIN_REPOS_JSON_KEY = stringPreferencesKey("installed_plugin_repos_json")
-        val DEFAULT_ADDONS = setOf("https://v3-cinemeta.strem.io/manifest.json")
+        val DEFAULT_ADDONS = setOf("https://catalog.nuvio.tv/manifest.json")
     }
 
     val addonUrlsFlow: Flow<List<String>> = context.dataStore.data.map { prefs ->
