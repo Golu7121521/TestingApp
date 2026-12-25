@@ -332,7 +332,7 @@ fun SearchScreen(
                 EmptyStateView(
                     icon = Icons.Rounded.SearchOff,
                     title = "No Results Found",
-                    subtitle = "We couldn't find any movies or TV shows matching "${state.query}"."
+                    subtitle = "We couldn't find any movies or TV shows matching \"${state.query}\"."
                 )
             }
 

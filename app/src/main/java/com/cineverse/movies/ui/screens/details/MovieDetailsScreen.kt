@@ -284,10 +284,8 @@ fun MovieDetailsScreen(
                             OutlinedButton(
                                 onClick = {
                                     val shareText = buildString {
-                                        append("Check out "${movie.title}" on CineVerse!
-")
-                                        append("TMDB Rating: ${TmdbConfig.formatRating(movie.voteAverage)}/10
-")
+                                        appendLine("Check out \"${movie.title}\" on CineVerse!")
+                                        appendLine("TMDB Rating: ${TmdbConfig.formatRating(movie.voteAverage)}/10")
                                         append("https://www.themoviedb.org/movie/${movie.id}")
                                     }
                                     val intent = Intent(Intent.ACTION_SEND).apply {

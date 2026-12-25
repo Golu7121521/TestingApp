@@ -32,7 +32,7 @@ class AppContainer(private val appContext: Context) {
         if (BuildConfig.DEBUG) {
             val safeLogger = HttpLoggingInterceptor { message ->
                 // Redact any api_key query parameter so secrets are never printed in logs
-                val redacted = message.replace(Regex("api_key=[^&\s]+"), "api_key=REDACTED")
+                val redacted = message.replace(Regex("api_key=[^&\\s]+"), "api_key=REDACTED")
                 android.util.Log.d("CineVerseHTTP", redacted)
             }.apply {
                 level = HttpLoggingInterceptor.Level.BASIC

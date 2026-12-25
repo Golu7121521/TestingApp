@@ -170,13 +170,9 @@ fun SettingsScreen(
             },
             text = {
                 Text(
-                    text = "CineVerse does not require user registration and does not collect, sell, or transmit personal information.
-
-" +
-                        "• Favorites and recent search history are stored locally on your device using Android Room.
-" +
-                        "• Movie and TV metadata are fetched over HTTPS from The Movie Database (TMDB) API.
-" +
+                    text = "CineVerse does not require user registration and does not collect, sell, or transmit personal information.\n\n" +
+                        "• Favorites and recent search history are stored locally on your device using Android Room.\n" +
+                        "• Movie and TV metadata are fetched over HTTPS from The Movie Database (TMDB) API.\n" +
                         "• Official trailers are played in-app using the YouTube IFrame Player API, subject to YouTube's Terms of Service and Privacy Policy.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = CineTextSecondary
