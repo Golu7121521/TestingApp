@@ -1,48 +1,19 @@
 package com.stremio.client.ui.screens
 
+import android.app.DownloadManager
+import android.content.Context
+import android.os.Environment
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.DeleteOutline
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.LocalMovies
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,268 +23,123 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import coil.request.ImageRequest
-import com.stremio.client.ui.components.CinemaFilterPill
-import com.stremio.client.ui.components.EmptyState
-import com.stremio.client.ui.components.PosterCard
-import com.stremio.client.ui.theme.BorderColor
-import com.stremio.client.ui.theme.CardBackground
-import com.stremio.client.ui.theme.ErrorRed
-import com.stremio.client.ui.theme.MainBackground
-import com.stremio.client.ui.theme.PrimaryAccent
-import com.stremio.client.ui.theme.PrimaryText
-import com.stremio.client.ui.theme.SecondaryAccent
-import com.stremio.client.ui.theme.SecondaryBackground
-import com.stremio.client.ui.theme.SecondaryText
+import com.stremio.client.data.model.MetaPreview
+import com.stremio.client.data.torrent.TorrentStreamEngine
+import com.stremio.client.ui.components.History
 import com.stremio.client.ui.viewmodel.MainViewModel
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
-@Composable
-fun LibraryScreen(
-    viewModel: MainViewModel,
-    onMetaClick: (addonBaseUrl: String, type: String, id: String) -> Unit,
-    onBrowseClick: () -> Unit
-) {
-    val saved by viewModel.library.collectAsState()
-    var activeFilter by rememberSaveable { mutableStateOf("All") }
-    var isGridView by rememberSaveable { mutableStateOf(true) }
+private data class Item(val name: String, val info: String, val progress: Float?, val uri: String?, val delete: () -> Unit)
 
-    val filters = listOf("All", "Movies", "Series")
-    val filtered = remember(saved, activeFilter) {
-        when (activeFilter) {
-            "Movies" -> saved.filter { it.getOrNull(1).equals("movie", ignoreCase = true) }
-            "Series" -> saved.filter { it.getOrNull(1).equals("series", ignoreCase = true) }
-            else -> saved
+private fun downloads(c: Context): List<Item> {
+    val dm = c.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+    val list = mutableListOf<Item>()
+    dm.query(DownloadManager.Query())?.use { q ->
+        fun num(col: String) = q.getLong(q.getColumnIndexOrThrow(col))
+        while (q.moveToNext()) {
+            val id = num(DownloadManager.COLUMN_ID)
+            val done = num(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+            val total = num(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+            val status = num(DownloadManager.COLUMN_STATUS).toInt()
+            val complete = status == DownloadManager.STATUS_SUCCESSFUL
+            val label = when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> "Ready to watch"
+                DownloadManager.STATUS_FAILED -> "Failed"
+                DownloadManager.STATUS_PAUSED -> "Waiting for network"
+                else -> "Downloading"
+            }
+            val mb = if (total > 0) "${done / 1_048_576} / ${total / 1_048_576} MB" else "${done / 1_048_576} MB"
+            list += Item(
+                q.getString(q.getColumnIndexOrThrow(DownloadManager.COLUMN_TITLE)).orEmpty(),
+                "$label • $mb",
+                if (complete) null else if (total > 0) done.toFloat() / total else 0f,
+                if (complete) dm.getUriForDownloadedFile(id)?.toString() else null
+            ) { dm.remove(id) }
         }
     }
+    // Torrent downloads live in the app's own folder
+    val finished = c.getSharedPreferences("torrent_done", 0)
+    c.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)?.walk()
+        ?.filter { it.isFile && it.extension.lowercase() in setOf("mp4", "mkv", "avi", "webm", "mov", "m4v", "ts") }
+        ?.forEach { file: File ->
+            val p = TorrentStreamEngine.downloads[file.name]
+            val complete = finished.getBoolean(file.name, false)
+            val label = if (complete) "Ready to watch" else if (p != null) "Downloading ${(p * 100).toInt()}%" else "Stopped, download again to resume"
+            list += Item(file.name, label, if (complete) null else p ?: 0f, if (complete) file.toURI().toString() else null) { file.delete() }
+        }
+    return list
+}
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MainBackground)
-            .statusBarsPadding()
+@Composable
+private fun ListRow(title: String, subtitle: String, poster: String?, progress: Float? = null, onClick: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant).clickable(onClick = onClick).padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        // Header Row
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column {
-                Text(
-                    text = "Watchlist",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = PrimaryText
-                )
-                Text(
-                    text = if (saved.size == 1) "1 saved title" else "${saved.size} saved titles",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryText
-                )
-            }
-
-            if (saved.isNotEmpty()) {
-                IconButton(
-                    onClick = { isGridView = !isGridView },
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(SecondaryBackground)
-                        .border(1.dp, BorderColor, CircleShape)
-                ) {
-                    Icon(
-                        imageVector = if (isGridView) Icons.AutoMirrored.Filled.ViewList else Icons.Default.GridView,
-                        contentDescription = if (isGridView) "Switch to list view" else "Switch to grid view",
-                        tint = PrimaryText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
+        Box(Modifier.size(64.dp, 92.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.background), Alignment.Center) {
+            if (poster.isNullOrBlank()) Icon(Icons.Default.PlayArrow, null)
+            else AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
-
-        // Watchlist filter pills (All / Movies / Series)
-        if (saved.isNotEmpty()) {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.padding(bottom = 12.dp)
-            ) {
-                items(filters) { label ->
-                    CinemaFilterPill(
-                        label = label,
-                        selected = activeFilter == label,
-                        onClick = { activeFilter = label }
-                    )
-                }
-            }
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall)
+            if (progress != null) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
         }
+        trailing()
+    }
+}
 
-        when {
-            saved.isEmpty() -> {
-                EmptyState(
-                    title = "Your watchlist is empty",
-                    subtitle = "Save movies and series you want to watch later by tapping the Watchlist button on any title.",
-                    icon = Icons.Default.BookmarkBorder,
-                    actionLabel = "Explore Movies",
-                    onAction = onBrowseClick
-                )
-            }
-
-            filtered.isEmpty() -> {
-                EmptyState(
-                    title = "No $activeFilter saved",
-                    subtitle = "You haven't added any ${activeFilter.lowercase()} to your watchlist yet.",
-                    icon = Icons.Default.Bookmark,
-                    actionLabel = "Show All",
-                    onAction = { activeFilter = "All" }
-                )
-            }
-
-            isGridView -> {
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 112.dp),
-                    contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 112.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    items(
-                        items = filtered,
-                        key = { it[2] }
-                    ) { entry ->
-                        Box {
-                            PosterCard(
-                                name = entry[3],
-                                poster = entry[4],
-                                year = entry[1].replaceFirstChar { it.uppercase() },
-                                rating = null
-                            ) {
-                                onMetaClick(entry[0], entry[1], entry[2])
-                            }
-                            // Quick remove bookmark button
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(6.dp)
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(MainBackground.copy(alpha = 0.82f))
-                                    .border(1.dp, BorderColor, CircleShape)
-                                    .clickable { viewModel.toggleLibrary(entry) },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Bookmark,
-                                    contentDescription = "Remove from watchlist",
-                                    tint = SecondaryAccent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-                        }
-                    }
+@Composable
+fun LibraryScreen(viewModel: MainViewModel, onOpen: (String, String, String) -> Unit, onPlay: (String, String) -> Unit) {
+    val context = LocalContext.current
+    val saved by viewModel.library.collectAsState()
+    var tab by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Downloads") }
+    var files by remember { mutableStateOf<List<Item>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            files = withContext(Dispatchers.IO) { runCatching { downloads(context) }.getOrDefault(emptyList()) }
+            delay(1000)
+        }
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Downloads", "Recent", "Saved").forEach { FilterChip(selected = tab == it, onClick = { tab = it }, label = { Text(it) }) }
+        }
+        val titles = if (tab == "Saved") saved else History.read(context, "recent")
+        if (if (tab == "Downloads") files.isEmpty() else titles.isEmpty()) Text("Nothing here yet.", Modifier.padding(16.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = 100.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (tab == "Downloads") items(files) { f ->
+                ListRow(f.name, f.info, null, f.progress, { f.uri?.let { onPlay(it, f.name) } }) {
+                    IconButton(onClick = f.delete) { Icon(Icons.Default.Delete, "Delete") }
                 }
-            }
-
-            else -> {
-                LazyColumn(
-                    contentPadding = PaddingValues(start = 16.dp, top = 6.dp, end = 16.dp, bottom = 112.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(
-                        items = filtered,
-                        key = { "list_${it[2]}" }
-                    ) { entry ->
-                        LibraryListRow(
-                            entry = entry,
-                            onClick = { onMetaClick(entry[0], entry[1], entry[2]) },
-                            onRemove = { viewModel.toggleLibrary(entry) }
-                        )
-                    }
-                }
+            } else items(titles) { e ->
+                ListRow(e[3], if (e[1] == "series") "Series" else "Movie", e[4], onClick = { onOpen(e[0], e[1], e[2]) })
             }
         }
     }
 }
 
 @Composable
-private fun LibraryListRow(
-    entry: List<String>,
-    onClick: () -> Unit,
-    onRemove: () -> Unit
-) {
-    val context = LocalContext.current
-    val shape = RoundedCornerShape(14.dp)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(CardBackground)
-            .border(1.dp, BorderColor, shape)
-            .clickable(onClick = onClick)
-            .padding(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            modifier = Modifier
-                .width(56.dp)
-                .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(10.dp))
-                .background(SecondaryBackground)
-                .border(1.dp, BorderColor, RoundedCornerShape(10.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Default.LocalMovies,
-                contentDescription = null,
-                tint = SecondaryText.copy(alpha = 0.4f),
-                modifier = Modifier.size(20.dp)
-            )
-            if (entry[4].isNotBlank()) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(entry[4])
-                        .crossfade(250)
-                        .build(),
-                    contentDescription = entry[3],
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
+fun SearchResults(results: List<Pair<String, MetaPreview>>, onOpen: (String, String, String) -> Unit) {
+    var filter by remember { mutableStateOf("All") }
+    Column {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("All", "Movies", "Series").forEach { FilterChip(selected = filter == it, onClick = { filter = it }, label = { Text(it) }) }
         }
-
-        Spacer(Modifier.width(14.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = entry[3],
-                style = MaterialTheme.typography.titleMedium,
-                color = PrimaryText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            Spacer(Modifier.height(6.dp))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(PrimaryAccent.copy(alpha = 0.16f))
-                    .border(1.dp, PrimaryAccent.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 8.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = entry[1].replaceFirstChar { it.uppercase() },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = SecondaryAccent
-                )
+        val shown = results.filter { filter == "All" || it.second.type == if (filter == "Movies") "movie" else "series" }
+        LazyColumn(contentPadding = PaddingValues(bottom = 110.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(shown) { (base, m) ->
+                val info = listOfNotNull(
+                    if (m.type == "series") "Series" else "Movie",
+                    m.displayYear.ifBlank { null },
+                    m.imdbRating?.ifBlank { null }?.let { "★ $it" }
+                ).joinToString(" • ")
+                ListRow(m.name, info, m.poster, onClick = { onOpen(base, m.type, m.id) })
             }
-        }
-
-        IconButton(onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Default.DeleteOutline,
-                contentDescription = "Remove from watchlist",
-                tint = SecondaryText
-            )
         }
     }
 }
