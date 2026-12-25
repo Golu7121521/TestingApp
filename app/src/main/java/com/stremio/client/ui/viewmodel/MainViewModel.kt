@@ -151,14 +151,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            // Drop the old default catalogs that may still be saved
             val flags = getApplication<Application>().getSharedPreferences("migrations", 0)
-            if (!flags.getBoolean("nuvio_default", false)) {
-                val previous = "https://v3-cinemeta.strem.io/manifest.json"
-                if (previous in settingsDataStore.addonUrlsFlow.first()) {
-                    settingsDataStore.addAddonUrl("https://catalog.nuvio.tv/manifest.json")
-                    settingsDataStore.removeAddonUrl(previous)
-                }
-                flags.edit().putBoolean("nuvio_default", true).apply()
+            if (!flags.getBoolean("no_default", false)) {
+                val saved = settingsDataStore.addonUrlsFlow.first()
+                listOf("https://v3-cinemeta.strem.io/manifest.json", "https://catalog.nuvio.tv/manifest.json")
+                    .filter { it in saved }
+                    .forEach { settingsDataStore.removeAddonUrl(it) }
+                flags.edit().putBoolean("no_default", true).apply()
             }
             settingsDataStore.addonUrlsFlow.collect { urls ->
                 loadInstalledAddons(urls)
@@ -178,7 +178,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             urls.map { url ->
                 async { stremioRepository.fetchManifest(url).getOrNull() }
             }.awaitAll().filterNotNull()
-        }
+        } + com.stremio.client.data.repository.TmdbSource.manifest()
         val catalogs = loaded.flatMap { addon ->
             addon.manifest.catalogs
                 .filter { c -> !isDisabled(addon.manifestUrl) && c.extra.none { it.isRequired && it.options.isNullOrEmpty() } }
@@ -370,7 +370,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (tmdbId == null && jsScrapers.isNotEmpty()) {
             val tt = imdb ?: targetId.substringBefore(":").takeIf { it.startsWith("tt") }
             if (tt != null) {
-                tmdbId = stremioRepository.fetchMeta("https://v3-cinemeta.strem.io", type, tt).getOrNull()
+                tmdbId = stremioRepository.fetchMeta(com.stremio.client.data.repository.TmdbSource.BASE, type, tt).getOrNull()
                     ?.moviedb_id?.toString()?.trim('"')?.toIntOrNull()
                 currentResolvedTmdbId = tmdbId
             }

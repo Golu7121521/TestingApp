@@ -115,7 +115,7 @@ fun AddonManagerScreen(
                 SectionHeader("Installed Stremio Addons (${homeState.addons.size})")
             }
 
-            items(homeState.addons, key = { it.manifestUrl }) { addon ->
+            items(homeState.addons.filter { it.manifestUrl != "${com.stremio.client.data.repository.TmdbSource.BASE}/manifest.json" }, key = { it.manifestUrl }) { addon ->
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),

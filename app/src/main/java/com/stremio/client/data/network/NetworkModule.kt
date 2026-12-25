@@ -45,7 +45,7 @@ object NetworkModule {
 
     val stremioApi: StremioApi by lazy {
         Retrofit.Builder()
-            .baseUrl("https://catalog.nuvio.tv/")
+            .baseUrl("https://api.tmdb.org/")
             .client(okHttpClient)
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()

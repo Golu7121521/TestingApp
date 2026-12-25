@@ -57,6 +57,7 @@ class StremioRepository(private val api: StremioApi) {
         searchQuery: String? = null
     ): Result<List<MetaPreview>> = runCatching {
         val base = normalizeAddonBaseUrl(addonBaseUrl)
+        if (base == TmdbSource.BASE) return@runCatching TmdbSource.catalog(type, catalogId, searchQuery)
         val encodedType = Uri.encode(type)
         val encodedId = Uri.encode(catalogId)
         val required = requiredExtra["$base|$type|$catalogId"]
@@ -75,6 +76,7 @@ class StremioRepository(private val api: StremioApi) {
         id: String
     ): Result<MetaDetail?> = runCatching {
         val base = normalizeAddonBaseUrl(addonBaseUrl)
+        if (base == TmdbSource.BASE) return@runCatching TmdbSource.meta(type, id)
         val url = "$base/meta/${Uri.encode(type)}/${Uri.encode(id)}.json"
         api.getMeta(url).meta
     }
