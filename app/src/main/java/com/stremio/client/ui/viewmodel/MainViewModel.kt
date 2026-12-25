@@ -365,7 +365,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val addons = _homeState.value.addons.filter { !isDisabled(it.manifestUrl) }
         val repos = settingsDataStore.pluginReposFlow.first()
         val jsScrapers = repos.flatMap { it.plugins }.filter { it.isJsScraper && it.enabled }
-        val tmdbId = currentResolvedTmdbId
+        // Plugins need the TMDB number. If the catalog didn't give one, look it up by IMDb id
+        var tmdbId = currentResolvedTmdbId
+        if (tmdbId == null && jsScrapers.isNotEmpty()) {
+            val tt = imdb ?: targetId.substringBefore(":").takeIf { it.startsWith("tt") }
+            if (tt != null) {
+                tmdbId = stremioRepository.fetchMeta("https://v3-cinemeta.strem.io", type, tt).getOrNull()
+                    ?.moviedb_id?.toString()?.trim('"')?.toIntOrNull()
+                currentResolvedTmdbId = tmdbId
+            }
+        }
+        // Some catalogs leave season and episode only inside the video id (id:season:episode)
+        val parts = targetId.split(":")
+        val seasonNo = season ?: if (type == "series" && parts.size >= 3) parts[parts.size - 2].toIntOrNull() else null
+        val episodeNo = episode ?: if (type == "series" && parts.size >= 3) parts.last().toIntOrNull() else null
         fun publish(more: List<StreamSource>) {
             _detailState.value = _detailState.value.copy(streams = _detailState.value.streams + more)
         }
@@ -373,7 +386,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         coroutineScope {
             addons.forEach { addon -> launch { publish(stremioRepository.fetchStreamsFromAllAddons(listOf(addon), type, streamId)) } }
             if (tmdbId != null && jsScrapers.isNotEmpty()) launch {
-                publish(jsScraperEngine.fetchStreamsFromScrapers(scrapers = jsScrapers, tmdbId = tmdbId, mediaType = type, season = season, episode = episode))
+                publish(jsScraperEngine.fetchStreamsFromScrapers(scrapers = jsScrapers, tmdbId = tmdbId, mediaType = type, season = seasonNo, episode = episodeNo))
             }
         }
         val combined = _detailState.value.streams
