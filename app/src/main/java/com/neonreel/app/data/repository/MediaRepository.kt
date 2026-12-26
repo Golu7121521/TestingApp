@@ -1,169 +1,219 @@
 package com.neonreel.app.data.repository
 
 import com.neonreel.app.data.local.LibraryDao
-import com.neonreel.app.data.local.LibraryEntity
+import com.neonreel.app.data.local.LibraryItemEntity
 import com.neonreel.app.data.remote.TmdbApiService
-import com.neonreel.app.data.remote.dto.TmdbMediaDto
-import com.neonreel.app.data.remote.dto.VideoDto
-import com.neonreel.app.domain.model.CastMember
-import com.neonreel.app.domain.model.FeedCategory
-import com.neonreel.app.domain.model.MediaDetails
+import com.neonreel.app.data.remote.TmdbMapper
+import com.neonreel.app.data.remote.TmdbMapper.toMediaDetail
+import com.neonreel.app.data.remote.TmdbMapper.toMediaItem
+import com.neonreel.app.domain.model.AppResult
+import com.neonreel.app.domain.model.HomeCategory
+import com.neonreel.app.domain.model.HomeFeed
+import com.neonreel.app.domain.model.MediaDetail
 import com.neonreel.app.domain.model.MediaItem
 import com.neonreel.app.domain.model.MediaType
+import com.neonreel.app.domain.model.PagedMediaResult
+import com.neonreel.app.domain.model.SearchFilter
+import com.neonreel.app.domain.model.TrailerVideo
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import retrofit2.HttpException
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 class MediaRepository(
     private val api: TmdbApiService,
     private val libraryDao: LibraryDao
 ) {
 
-    suspend fun getCategoryPage(category: FeedCategory, page: Int = 1): Pair<List<MediaItem>, Int> {
-        val response = when (category) {
-            FeedCategory.TRENDING_MOVIES -> api.getTrendingMovies(page)
-            FeedCategory.POPULAR_MOVIES -> api.getPopularMovies(page)
-            FeedCategory.TOP_RATED_MOVIES -> api.getTopRatedMovies(page)
-            FeedCategory.UPCOMING_MOVIES -> api.getUpcomingMovies(page)
-            FeedCategory.TRENDING_WEB_SERIES -> api.getTrendingWebSeries(page)
-            FeedCategory.POPULAR_WEB_SERIES -> api.getPopularWebSeries(page)
-            FeedCategory.TOP_RATED_WEB_SERIES -> api.getTopRatedWebSeries(page)
-            FeedCategory.AIRING_TODAY_WEB_SERIES -> api.getAiringTodayWebSeries(page)
+    suspend fun loadHomeFeed(): AppResult<HomeFeed> = safeApiCall {
+        coroutineScope {
+            val trendingMovies = async { api.getTrendingMovies().results.orEmpty().map { it.toMediaItem() } }
+            val popularMovies = async { api.getPopularMovies().results.orEmpty().map { it.toMediaItem() } }
+            val topRatedMovies = async { api.getTopRatedMovies().results.orEmpty().map { it.toMediaItem() } }
+            val upcomingMovies = async { api.getUpcomingMovies().results.orEmpty().map { it.toMediaItem() } }
+            val trendingSeries = async { api.getTrendingWebSeries().results.orEmpty().map { it.toMediaItem() } }
+            val popularSeries = async { api.getPopularWebSeries().results.orEmpty().map { it.toMediaItem() } }
+            val topRatedSeries = async { api.getTopRatedWebSeries().results.orEmpty().map { it.toMediaItem() } }
+            val airingSeries = async { api.getAiringTodayWebSeries().results.orEmpty().map { it.toMediaItem() } }
+
+            val tm = trendingMovies.await()
+            val ts = trendingSeries.await()
+
+            val hero = (tm + ts)
+                .filter { !it.backdropPath.isNullOrBlank() && it.overview.isNotBlank() }
+                .maxByOrNull { it.popularity }
+                ?: tm.firstOrNull()
+                ?: ts.firstOrNull()
+
+            // Reduce cross-row repetition for movies while preserving full rows
+            val seenMovies = mutableSetOf<Int>()
+            hero?.takeIf { it.mediaType == MediaType.MOVIE }?.let { seenMovies.add(it.id) }
+            val tmClean = dedupeSoft(tm, seenMovies)
+            val pmClean = dedupeSoft(popularMovies.await(), seenMovies)
+            val trmClean = dedupeSoft(topRatedMovies.await(), seenMovies)
+            val umClean = dedupeSoft(upcomingMovies.await(), seenMovies)
+
+            val seenSeries = mutableSetOf<Int>()
+            hero?.takeIf { it.mediaType == MediaType.WEB_SERIES }?.let { seenSeries.add(it.id) }
+            val tsClean = dedupeSoft(ts, seenSeries)
+            val psClean = dedupeSoft(popularSeries.await(), seenSeries)
+            val trsClean = dedupeSoft(topRatedSeries.await(), seenSeries)
+            val asClean = dedupeSoft(airingSeries.await(), seenSeries)
+
+            val rows = linkedMapOf(
+                HomeCategory.TRENDING_MOVIES to tmClean,
+                HomeCategory.TRENDING_WEB_SERIES to tsClean,
+                HomeCategory.POPULAR_MOVIES to pmClean,
+                HomeCategory.POPULAR_WEB_SERIES to psClean,
+                HomeCategory.TOP_RATED_MOVIES to trmClean,
+                HomeCategory.TOP_RATED_WEB_SERIES to trsClean,
+                HomeCategory.UPCOMING_MOVIES to umClean,
+                HomeCategory.AIRING_TODAY_WEB_SERIES to asClean
+            )
+
+            HomeFeed(hero = hero, rows = rows)
         }
-        val items = response.results.mapNotNull { it.toDomain(category.mediaType) }
-        return items to response.totalPages
     }
 
-    suspend fun search(query: String, filter: MediaType?): List<MediaItem> = coroutineScope {
-        val moviesDeferred = if (filter == null || filter == MediaType.MOVIE) {
-            async { api.searchMovies(query).results.mapNotNull { it.toDomain(MediaType.MOVIE) } }
-        } else null
-
-        val seriesDeferred = if (filter == null || filter == MediaType.WEB_SERIES) {
-            async { api.searchWebSeries(query).results.mapNotNull { it.toDomain(MediaType.WEB_SERIES) } }
-        } else null
-
-        val movies = moviesDeferred?.await().orEmpty()
-        val series = seriesDeferred?.await().orEmpty()
-        (movies + series).sortedByDescending { it.popularity }
+    private fun dedupeSoft(items: List<MediaItem>, seen: MutableSet<Int>): List<MediaItem> {
+        val fresh = items.filter { it.id !in seen }
+        val result = if (fresh.size >= 8) fresh else items
+        seen.addAll(result.take(10).map { it.id })
+        return result
     }
 
-    suspend fun getDetails(mediaType: MediaType, id: Int): MediaDetails {
-        return when (mediaType) {
-            MediaType.MOVIE -> {
-                val dto = api.getMovieDetails(id)
-                val similarList = (dto.recommendations?.results.orEmpty() + dto.similar?.results.orEmpty())
-                    .distinctBy { it.id }
-                    .mapNotNull { it.toDomain(MediaType.MOVIE) }
-                    .take(15)
-                MediaDetails(
-                    id = dto.id,
-                    mediaType = MediaType.MOVIE,
-                    title = dto.title.orEmpty().ifBlank { "Untitled Movie" },
-                    overview = dto.overview.orEmpty().ifBlank { "No synopsis available." },
-                    posterPath = dto.posterPath,
-                    backdropPath = dto.backdropPath,
-                    releaseDate = dto.releaseDate,
-                    rating = dto.voteAverage ?: 0.0,
-                    genres = dto.genres.map { it.name }.filter { it.isNotBlank() },
-                    runtimeMinutes = dto.runtime?.takeIf { it > 0 },
-                    numberOfSeasons = null,
-                    numberOfEpisodes = null,
-                    cast = dto.credits?.cast.orEmpty().take(15).map {
-                        CastMember(
-                            id = it.id,
-                            name = it.name.orEmpty(),
-                            character = it.character.orEmpty(),
-                            profilePath = it.profilePath
-                        )
-                    },
-                    similar = similarList,
-                    trailerKey = selectBestTrailerKey(dto.videos?.results.orEmpty())
-                )
+    suspend fun loadCategoryPage(category: HomeCategory, page: Int): AppResult<PagedMediaResult> = safeApiCall {
+        when (category) {
+            HomeCategory.TRENDING_MOVIES -> {
+                val res = api.getTrendingMovies(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
             }
-            MediaType.WEB_SERIES -> {
-                val dto = api.getWebSeriesDetails(id)
-                val similarList = (dto.recommendations?.results.orEmpty() + dto.similar?.results.orEmpty())
-                    .distinctBy { it.id }
-                    .mapNotNull { it.toDomain(MediaType.WEB_SERIES) }
-                    .take(15)
-                MediaDetails(
-                    id = dto.id,
-                    mediaType = MediaType.WEB_SERIES,
-                    title = dto.name.orEmpty().ifBlank { "Untitled Web Series" },
-                    overview = dto.overview.orEmpty().ifBlank { "No synopsis available." },
-                    posterPath = dto.posterPath,
-                    backdropPath = dto.backdropPath,
-                    releaseDate = dto.firstAirDate,
-                    rating = dto.voteAverage ?: 0.0,
-                    genres = dto.genres.map { it.name }.filter { it.isNotBlank() },
-                    runtimeMinutes = null,
-                    numberOfSeasons = dto.numberOfSeasons?.takeIf { it > 0 },
-                    numberOfEpisodes = dto.numberOfEpisodes?.takeIf { it > 0 },
-                    cast = dto.credits?.cast.orEmpty().take(15).map {
-                        CastMember(
-                            id = it.id,
-                            name = it.name.orEmpty(),
-                            character = it.character.orEmpty(),
-                            profilePath = it.profilePath
-                        )
-                    },
-                    similar = similarList,
-                    trailerKey = selectBestTrailerKey(dto.videos?.results.orEmpty())
-                )
+            HomeCategory.POPULAR_MOVIES -> {
+                val res = api.getPopularMovies(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.TOP_RATED_MOVIES -> {
+                val res = api.getTopRatedMovies(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.UPCOMING_MOVIES -> {
+                val res = api.getUpcomingMovies(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.TRENDING_WEB_SERIES -> {
+                val res = api.getTrendingWebSeries(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.POPULAR_WEB_SERIES -> {
+                val res = api.getPopularWebSeries(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.TOP_RATED_WEB_SERIES -> {
+                val res = api.getTopRatedWebSeries(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+            }
+            HomeCategory.AIRING_TODAY_WEB_SERIES -> {
+                val res = api.getAiringTodayWebSeries(page = page)
+                PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
             }
         }
     }
 
-    suspend fun getTrailerKey(mediaType: MediaType, id: Int): String? {
-        val videos = when (mediaType) {
-            MediaType.MOVIE -> api.getMovieVideos(id).results
-            MediaType.WEB_SERIES -> api.getWebSeriesVideos(id).results
+    suspend fun searchMedia(
+        query: String,
+        filter: SearchFilter,
+        page: Int = 1
+    ): AppResult<PagedMediaResult> = safeApiCall {
+        coroutineScope {
+            when (filter) {
+                SearchFilter.MOVIES -> {
+                    val res = api.searchMovies(query = query, page = page)
+                    PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+                }
+                SearchFilter.WEB_SERIES -> {
+                    val res = api.searchWebSeries(query = query, page = page)
+                    PagedMediaResult(res.page, res.totalPages, res.results.orEmpty().map { it.toMediaItem() })
+                }
+                SearchFilter.ALL -> {
+                    val moviesDeferred = async { api.searchMovies(query = query, page = page) }
+                    val seriesDeferred = async { api.searchWebSeries(query = query, page = page) }
+                    val movies = moviesDeferred.await()
+                    val series = seriesDeferred.await()
+                    val combined = (
+                        movies.results.orEmpty().map { it.toMediaItem() } +
+                            series.results.orEmpty().map { it.toMediaItem() }
+                        ).sortedByDescending { it.popularity }
+                    PagedMediaResult(
+                        page = page,
+                        totalPages = maxOf(movies.totalPages, series.totalPages),
+                        items = combined
+                    )
+                }
+            }
         }
-        return selectBestTrailerKey(videos)
     }
 
-    private fun selectBestTrailerKey(videos: List<VideoDto>): String? {
-        val youtubeVideos = videos.filter {
-            it.site.equals("YouTube", ignoreCase = true) && !it.key.isNullOrBlank()
+    suspend fun getMediaDetail(id: Int, mediaType: MediaType): AppResult<MediaDetail> = safeApiCall {
+        when (mediaType) {
+            MediaType.MOVIE -> api.getMovieDetails(movieId = id).toMediaDetail()
+            MediaType.WEB_SERIES -> api.getWebSeriesDetails(seriesId = id).toMediaDetail()
         }
-        if (youtubeVideos.isEmpty()) return null
-
-        val scored = youtubeVideos.sortedByDescending { v ->
-            var score = 0
-            if (v.type.equals("Trailer", ignoreCase = true)) score += 100
-            else if (v.type.equals("Teaser", ignoreCase = true)) score += 50
-            if (v.official == true) score += 30
-            if (v.iso6391.equals("en", ignoreCase = true)) score += 20
-            score
-        }
-        return scored.firstOrNull()?.key
     }
 
-    fun observeWatchlist(): Flow<List<LibraryEntity>> = libraryDao.observeWatchlist()
-    fun observeFavorites(): Flow<List<LibraryEntity>> = libraryDao.observeFavorites()
-    fun observeLibraryItem(id: Int, mediaType: MediaType): Flow<LibraryEntity?> =
-        libraryDao.observeItem(id, mediaType.apiValue)
+    suspend fun getBestTrailer(id: Int, mediaType: MediaType): AppResult<TrailerVideo?> = safeApiCall {
+        val englishVideos = when (mediaType) {
+            MediaType.MOVIE -> api.getMovieVideos(movieId = id).results.orEmpty()
+            MediaType.WEB_SERIES -> api.getWebSeriesVideos(seriesId = id).results.orEmpty()
+        }
+        val preferred = TmdbMapper.selectBestTrailer(englishVideos)
+        if (preferred != null) {
+            preferred
+        } else {
+            val allVideos = when (mediaType) {
+                MediaType.MOVIE -> api.getMovieVideosAnyLanguage(movieId = id).results.orEmpty()
+                MediaType.WEB_SERIES -> api.getWebSeriesVideosAnyLanguage(seriesId = id).results.orEmpty()
+            }
+            TmdbMapper.selectBestTrailer(allVideos)
+        }
+    }
+
+    // Local Room Library
+    fun observeWatchlist(): Flow<List<MediaItem>> =
+        libraryDao.observeWatchlist().map { list -> list.map { it.toMediaItem() } }
+
+    fun observeFavorites(): Flow<List<MediaItem>> =
+        libraryDao.observeFavorites().map { list -> list.map { it.toMediaItem() } }
+
+    fun observeLibraryStatus(id: Int, mediaType: MediaType): Flow<Pair<Boolean, Boolean>> =
+        libraryDao.observeItem(id, mediaType.routeValue).map { entity ->
+            Pair(entity?.isWatchlist == true, entity?.isFavorite == true)
+        }
 
     suspend fun toggleWatchlist(item: MediaItem) {
-        val existing = libraryDao.getItem(item.id, item.mediaType.apiValue)
+        val existing = libraryDao.getItem(item.id, item.mediaType.routeValue)
         val newWatchlist = !(existing?.isWatchlist ?: false)
-        val currentFav = existing?.isFavorite ?: false
-        if (!newWatchlist && !currentFav) {
-            libraryDao.delete(item.id, item.mediaType.apiValue)
+        val keepFavorite = existing?.isFavorite ?: false
+
+        if (!newWatchlist && !keepFavorite) {
+            libraryDao.delete(item.id, item.mediaType.routeValue)
         } else {
             libraryDao.upsert(
-                LibraryEntity(
-                    id = item.id,
-                    mediaType = item.mediaType.apiValue,
+                LibraryItemEntity(
+                    tmdbId = item.id,
+                    mediaType = item.mediaType.routeValue,
                     title = item.title,
-                    overview = item.overview,
                     posterPath = item.posterPath,
                     backdropPath = item.backdropPath,
+                    overview = item.overview,
+                    voteAverage = item.voteAverage,
                     releaseDate = item.releaseDate,
-                    rating = item.rating,
+                    releaseYear = item.releaseYear,
                     isWatchlist = newWatchlist,
-                    isFavorite = currentFav,
+                    isFavorite = keepFavorite,
                     updatedAt = System.currentTimeMillis()
                 )
             )
@@ -171,48 +221,51 @@ class MediaRepository(
     }
 
     suspend fun toggleFavorite(item: MediaItem) {
-        val existing = libraryDao.getItem(item.id, item.mediaType.apiValue)
-        val newFav = !(existing?.isFavorite ?: false)
-        val currentWatchlist = existing?.isWatchlist ?: false
-        if (!newFav && !currentWatchlist) {
-            libraryDao.delete(item.id, item.mediaType.apiValue)
+        val existing = libraryDao.getItem(item.id, item.mediaType.routeValue)
+        val keepWatchlist = existing?.isWatchlist ?: false
+        val newFavorite = !(existing?.isFavorite ?: false)
+
+        if (!keepWatchlist && !newFavorite) {
+            libraryDao.delete(item.id, item.mediaType.routeValue)
         } else {
             libraryDao.upsert(
-                LibraryEntity(
-                    id = item.id,
-                    mediaType = item.mediaType.apiValue,
+                LibraryItemEntity(
+                    tmdbId = item.id,
+                    mediaType = item.mediaType.routeValue,
                     title = item.title,
-                    overview = item.overview,
                     posterPath = item.posterPath,
                     backdropPath = item.backdropPath,
+                    overview = item.overview,
+                    voteAverage = item.voteAverage,
                     releaseDate = item.releaseDate,
-                    rating = item.rating,
-                    isWatchlist = currentWatchlist,
-                    isFavorite = newFav,
+                    releaseYear = item.releaseYear,
+                    isWatchlist = keepWatchlist,
+                    isFavorite = newFavorite,
                     updatedAt = System.currentTimeMillis()
                 )
             )
         }
     }
 
-    private fun TmdbMediaDto.toDomain(forcedType: MediaType): MediaItem? {
-        if (id <= 0) return null
-        val resolvedTitle = when (forcedType) {
-            MediaType.MOVIE -> title ?: name
-            MediaType.WEB_SERIES -> name ?: title
-        }?.trim().orEmpty()
-        if (resolvedTitle.isBlank()) return null
-
-        return MediaItem(
-            id = id,
-            mediaType = forcedType,
-            title = resolvedTitle,
-            overview = overview.orEmpty(),
-            posterPath = posterPath,
-            backdropPath = backdropPath,
-            releaseDate = if (forcedType == MediaType.MOVIE) releaseDate else firstAirDate,
-            rating = voteAverage ?: 0.0,
-            popularity = popularity ?: 0.0
-        )
+    private suspend fun <T> safeApiCall(block: suspend () -> T): AppResult<T> {
+        return try {
+            AppResult.Success(block())
+        } catch (e: UnknownHostException) {
+            AppResult.Error("You appear to be offline. Check your connection and try again.", isOffline = true)
+        } catch (e: SocketTimeoutException) {
+            AppResult.Error("Connection timed out while contacting TMDB. Please try again.", isOffline = false)
+        } catch (e: IOException) {
+            AppResult.Error("Network error while loading content. Please check your connection.", isOffline = true)
+        } catch (e: HttpException) {
+            val message = when (e.code()) {
+                401 -> "TMDB authorization failed. Verify the TMDB_API_KEY secret in GitHub Settings."
+                404 -> "This title could not be found on TMDB."
+                429 -> "TMDB rate limit reached. Wait a moment and retry."
+                else -> "Service error (${e.code()}). Please try again shortly."
+            }
+            AppResult.Error(message, isOffline = false)
+        } catch (e: Exception) {
+            AppResult.Error("Something went wrong while loading content. Please try again.", isOffline = false)
+        }
     }
 }

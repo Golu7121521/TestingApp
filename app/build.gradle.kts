@@ -1,10 +1,10 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.ksp)
 }
 
 fun loadTmdbApiKey(): String {
@@ -15,18 +15,30 @@ fun loadTmdbApiKey(): String {
     if (secretsFile.exists()) {
         val props = Properties()
         secretsFile.inputStream().use { props.load(it) }
-        val localKey = props.getProperty("TMDB_API_KEY")?.trim()
-        if (!localKey.isNullOrEmpty()) return localKey
+        val fileKey = props.getProperty("TMDB_API_KEY")?.trim()
+        if (!fileKey.isNullOrEmpty()) return fileKey
     }
 
     throw GradleException(
-        "TMDB_API_KEY is missing! Add TMDB_API_KEY to GitHub Repository Secrets " +
-            "(Settings -> Secrets and variables -> Actions) or to a local untracked secrets.properties file."
+        "Missing TMDB_API_KEY! Add TMDB_API_KEY in GitHub repository Settings -> " +
+            "Secrets and variables -> Actions, or create an untracked secrets.properties " +
+            "file in the project root with TMDB_API_KEY=your_key."
     )
 }
 
 val tmdbApiKey = loadTmdbApiKey()
-val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val ciVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
+val ciVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.$ciVersionCode"
+
+val releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+val hasCustomReleaseSigning = releaseKeystorePath != null &&
+    releaseKeystorePassword != null &&
+    releaseKeyAlias != null &&
+    releaseKeyPassword != null &&
+    file(releaseKeystorePath).exists()
 
 android {
     namespace = "com.neonreel.app"
@@ -36,50 +48,55 @@ android {
         applicationId = "com.neonreel.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = runNumber
-        versionName = "1.0.$runNumber"
+        versionCode = ciVersionCode
+        versionName = ciVersionName
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("String", "TMDB_API_KEY", "\"${tmdbApiKey.replace("\"", "\\\"")}\"")
+        buildConfigField("String", "TMDB_BASE_URL", "\"https://api.themoviedb.org/3/\"")
+        buildConfigField("String", "TMDB_IMAGE_BASE_URL", "\"https://image.tmdb.org/t/p/\"")
+
         vectorDrawables {
             useSupportLibrary = true
         }
-
-        // Build ONLY ARM64-v8a APK
-        ndk {
-            abiFilters += listOf("arm64-v8a")
-        }
-
-        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
-        buildConfigField("String", "TMDB_BASE_URL", "\"https://api.themoviedb.org/3/\"")
-        buildConfigField("String", "TMDB_IMAGE_BASE_URL", "\"https://image.tmdb.org/t/p/\"")
     }
 
     signingConfigs {
-        create("releaseOptional") {
-            val storeFilePath = System.getenv("KEYSTORE_PATH")
-            if (!storeFilePath.isNullOrBlank() && file(storeFilePath).exists()) {
-                storeFile = file(storeFilePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+        if (hasCustomReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseKeystorePath!!)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val hasCustomKeystore = !System.getenv("KEYSTORE_PATH").isNullOrBlank()
-            signingConfig = if (hasCustomKeystore) {
-                signingConfigs.getByName("releaseOptional")
+            signingConfig = if (hasCustomReleaseSigning) {
+                signingConfigs.getByName("release")
             } else {
-                // Debug-signed release build so users without a PC/keystore can install directly on Android
                 signingConfigs.getByName("debug")
             }
+        }
+        debug {
+            isMinifyEnabled = false
+        }
+    }
+
+    // Build ONLY arm64-v8a APK (no armeabi-v7a, x86, x86_64, or universal APK)
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 
@@ -87,13 +104,16 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+
     kotlinOptions {
         jvmTarget = "17"
     }
+
     buildFeatures {
         compose = true
         buildConfig = true
     }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -102,43 +122,34 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
-    implementation(composeBom)
-    androidTestImplementation(composeBom)
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.activity.compose)
 
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
-    implementation("androidx.activity:activity-compose:1.9.2")
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
+    implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.extended)
+    implementation(libs.androidx.foundation)
 
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.ui:ui-tooling-preview")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
+    implementation(libs.androidx.navigation.compose)
 
-    implementation("androidx.navigation:navigation-compose:2.8.2")
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 
-    // Networking
-    implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation(libs.androidx.datastore.preferences)
 
-    // Image loading
-    implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation(libs.retrofit)
+    implementation(libs.retrofit.converter.gson)
+    implementation(libs.okhttp)
 
-    // Room local library
-    val roomVersion = "2.6.1"
-    implementation("androidx.room:room-runtime:$roomVersion")
-    implementation("androidx.room:room-ktx:$roomVersion")
-    ksp("androidx.room:room-compiler:$roomVersion")
+    implementation(libs.coil.compose)
+    implementation(libs.kotlinx.coroutines.android)
 
-    // DataStore preferences
-    implementation("androidx.datastore:datastore-preferences:1.1.1")
-
-    // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation(libs.androidx.ui.tooling)
 }

@@ -6,29 +6,31 @@ import com.neonreel.app.domain.model.MediaType
 
 @Entity(
     tableName = "library_items",
-    primaryKeys = ["id", "mediaType"]
+    primaryKeys = ["tmdbId", "mediaType"]
 )
-data class LibraryEntity(
-    val id: Int,
+data class LibraryItemEntity(
+    val tmdbId: Int,
     val mediaType: String,
     val title: String,
-    val overview: String,
     val posterPath: String?,
     val backdropPath: String?,
+    val overview: String,
+    val voteAverage: Double,
     val releaseDate: String?,
-    val rating: Double,
+    val releaseYear: String?,
     val isWatchlist: Boolean,
     val isFavorite: Boolean,
-    val updatedAt: Long = System.currentTimeMillis()
+    val updatedAt: Long
 ) {
     fun toMediaItem(): MediaItem = MediaItem(
-        id = id,
-        mediaType = MediaType.fromApi(mediaType),
+        id = tmdbId,
+        mediaType = MediaType.fromRoute(mediaType),
         title = title,
         overview = overview,
         posterPath = posterPath,
         backdropPath = backdropPath,
         releaseDate = releaseDate,
-        rating = rating
+        releaseYear = releaseYear,
+        voteAverage = voteAverage
     )
 }

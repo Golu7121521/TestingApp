@@ -1,77 +1,117 @@
-name: Build & Publish NeonReel ARM64 APK
+name: Build & Release NeonReel ARM64 APK
 
 on:
   push:
     branches:
       - main
-      - master
 
 permissions:
   contents: write
 
 concurrency:
   group: android-release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build-and-release:
+    name: Build ARM64-v8a APK and Publish Release
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate TMDB API key secret
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+        run: |
+          if [ -z "$TMDB_API_KEY" ]; then
+            echo "::error::TMDB_API_KEY secret is not set. Add it in Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          echo "TMDB_API_KEY secret is configured."
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
-      - name: Setup Gradle 8.7 with Caching
+      - name: Set up Gradle with caching
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.7
+          gradle-version: '8.10.2'
 
-      - name: Verify TMDB_API_KEY Secret Exists
-        env:
-          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+      - name: Ensure Gradle Wrapper is ready
         run: |
-          if [ -z "$TMDB_API_KEY" ]; then
-            echo "::error::TMDB_API_KEY secret is not set. Go to Settings -> Secrets and variables -> Actions and add TMDB_API_KEY."
-            exit 1
+          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
+            gradle wrapper --gradle-version 8.10.2 --no-daemon
           fi
+          chmod +x gradlew
+
+      - name: Configure optional release signing keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release-keystore.jks"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release-keystore.jks" >> "$GITHUB_ENV"
 
       - name: Build ARM64-v8a Release APK
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-          GITHUB_RUN_NUMBER: ${{ github.run_number }}
-        run: |
-          gradle clean :app:assembleRelease --no-daemon
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: ./gradlew clean assembleRelease --no-daemon
 
-      - name: Verify Single ARM64-v8a APK Output
+      - name: Verify single ARM64-v8a APK output
         run: |
-          APK_DIR="app/build/outputs/apk/release"
-          APK_COUNT=$(find "$APK_DIR" -maxdepth 1 -name "*.apk" | wc -l)
-          if [ "$APK_COUNT" -ne 1 ]; then
-            echo "::error::Expected exactly 1 release APK, found $APK_COUNT."
-            ls -la "$APK_DIR" || true
+          shopt -s nullglob
+          apks=(app/build/outputs/apk/release/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then
+            echo "::error::Expected exactly 1 ARM64-v8a APK, found ${#apks[@]}."
+            ls -la app/build/outputs/apk/release/ || true
             exit 1
           fi
-          FOUND_APK=$(find "$APK_DIR" -maxdepth 1 -name "*.apk" | head -n 1)
-          if [ ! -s "$FOUND_APK" ]; then
-            echo "::error::Generated APK is empty."
+
+          APK_FILE="${apks[0]}"
+          case "$(basename "$APK_FILE")" in
+            *arm64-v8a*) ;;
+            *)
+              echo "::error::Generated APK is not an arm64-v8a build: $APK_FILE"
+              exit 1
+              ;;
+          esac
+
+          APK_SIZE=$(stat -c%s "$APK_FILE")
+          if [ "$APK_SIZE" -lt 1000000 ]; then
+            echo "::error::Generated APK is unexpectedly small ($APK_SIZE bytes)."
             exit 1
           fi
-          cp "$FOUND_APK" "NeonReel-arm64-v8a.apk"
-          ls -lh NeonReel-arm64-v8a.apk
 
-      - name: Publish ARM64 APK Directly to GitHub Releases
+          # Ensure no non-arm64 native libraries were bundled
+          if unzip -l "$APK_FILE" | grep -E "lib/(armeabi-v7a|x86|x86_64)/" >/dev/null; then
+            echo "::error::Unexpected non-arm64 ABI libraries found inside APK."
+            exit 1
+          fi
+
+          mkdir -p dist
+          cp "$APK_FILE" dist/NeonReel-arm64-v8a.apk
+          echo "Verified ARM64-v8a APK: dist/NeonReel-arm64-v8a.apk ($APK_SIZE bytes)"
+
+      - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           SHORT_SHA="${GITHUB_SHA::7}"
-          TAG_NAME="build-${GITHUB_RUN_NUMBER}-${SHORT_SHA}"
-          RELEASE_TITLE="NeonReel v1.0.${GITHUB_RUN_NUMBER} (ARM64-v8a)"
-          gh release create "$TAG_NAME" "NeonReel-arm64-v8a.apk" \
-            --title "$RELEASE_TITLE" \
-            --notes "Automated ARM64-v8a release build from commit ${SHORT_SHA}. Download NeonReel-arm64-v8a.apk below to install on your Android phone."
+          TAG="build-${{ github.run_number }}-${SHORT_SHA}"
+          TITLE="NeonReel v1.0.${{ github.run_number }} (ARM64-v8a)"
+          NOTES="Automated ARM64-v8a release build from commit \`${SHORT_SHA}\` on branch \`${GITHUB_REF_NAME}\`."
+
+          gh release create "$TAG" dist/NeonReel-arm64-v8a.apk \
+            --title "$TITLE" \
+            --notes "$NOTES" \
+            --latest

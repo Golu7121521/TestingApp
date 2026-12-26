@@ -1,7 +1,7 @@
 <resources>
     <style name="Theme.NeonReel" parent="android:Theme.Material.NoActionBar">
-        <item name="android:statusBarColor">#080A0F</item>
-        <item name="android:navigationBarColor">#080A0F</item>
-        <item name="android:windowBackground">#080A0F</item>
+        <item name="android:statusBarColor">#07080D</item>
+        <item name="android:navigationBarColor">#07080D</item>
+        <item name="android:windowBackground">#07080D</item>
     </style>
 </resources>

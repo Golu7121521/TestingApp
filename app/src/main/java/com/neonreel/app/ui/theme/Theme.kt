@@ -1,77 +1,98 @@
 package com.neonreel.app.ui.theme
 
+import android.app.Activity
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
-
-val NeonCyan = Color(0xFF00F5FF)
-val NeonViolet = Color(0xFFB026FF)
-val NeonMagenta = Color(0xFFFF2BD6)
-val DeepCharcoal = Color(0xFF080A0F)
-val DarkGraphite = Color(0xFF121620)
-val ElevatedGraphite = Color(0xFF1A202E)
-val TextPrimaryDark = Color(0xFFF4F7FA)
-val TextSecondaryDark = Color(0xFF9BA7B8)
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import com.neonreel.app.domain.model.AppThemeMode
 
 private val NeonDarkColorScheme = darkColorScheme(
     primary = NeonCyan,
-    onPrimary = Color(0xFF002022),
+    onPrimary = CharcoalBg,
+    primaryContainer = Color(0xFF00363D),
+    onPrimaryContainer = NeonCyan,
     secondary = NeonViolet,
     onSecondary = Color.White,
+    secondaryContainer = Color(0xFF2B1142),
+    onSecondaryContainer = Color(0xFFE7B8FF),
     tertiary = NeonMagenta,
     onTertiary = Color.White,
-    background = DeepCharcoal,
+    background = CharcoalBg,
     onBackground = TextPrimaryDark,
-    surface = DarkGraphite,
+    surface = GraphiteSurface,
     onSurface = TextPrimaryDark,
-    surfaceVariant = ElevatedGraphite,
+    surfaceVariant = GraphiteVariant,
     onSurfaceVariant = TextSecondaryDark,
-    outline = Color(0xFF2B3447),
-    error = Color(0xFFFF5C77),
+    outline = OutlineDark,
+    error = ErrorRed,
     onError = Color.White
 )
 
-private val NeonLightColorScheme = lightColorScheme(
-    primary = Color(0xFF008B99),
-    onPrimary = Color.White,
-    secondary = Color(0xFF7B1FA2),
-    onSecondary = Color.White,
-    tertiary = Color(0xFFC2185B),
-    onTertiary = Color.White,
-    background = Color(0xFFF5F7FB),
-    onBackground = Color(0xFF11151E),
-    surface = Color.White,
-    onSurface = Color(0xFF11151E),
-    surfaceVariant = Color(0xFFE7ECF4),
-    onSurfaceVariant = Color(0xFF4B5568),
-    outline = Color(0xFFCBD4E1)
+private val AmoledColorScheme = NeonDarkColorScheme.copy(
+    background = AmoledBg,
+    surface = AmoledSurface,
+    surfaceVariant = AmoledVariant
 )
 
-private val NeonTypography = Typography(
-    headlineLarge = TextStyle(fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp),
-    headlineMedium = TextStyle(fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp),
-    titleLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 19.sp, lineHeight = 25.sp),
-    titleMedium = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 22.sp),
-    bodyLarge = TextStyle(fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
-    bodyMedium = TextStyle(fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp)
+private val NeonLightColorScheme = lightColorScheme(
+    primary = LightPrimary,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD1F3F6),
+    onPrimaryContainer = Color(0xFF00363D),
+    secondary = LightSecondary,
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFF3D9FF),
+    onSecondaryContainer = Color(0xFF3A0057),
+    tertiary = Color(0xFFC2185B),
+    onTertiary = Color.White,
+    background = LightBg,
+    onBackground = LightTextPrimary,
+    surface = LightSurface,
+    onSurface = LightTextPrimary,
+    surfaceVariant = LightSurfaceVariant,
+    onSurfaceVariant = LightTextSecondary,
+    outline = Color(0xFFC4CEE0),
+    error = Color(0xFFB3261E),
+    onError = Color.White
 )
 
 @Composable
 fun NeonReelTheme(
-    darkTheme: Boolean = true,
+    themeMode: AppThemeMode = AppThemeMode.NEON_DARK,
     content: @Composable () -> Unit
 ) {
+    val colorScheme = when (themeMode) {
+        AppThemeMode.NEON_DARK -> NeonDarkColorScheme
+        AppThemeMode.AMOLED_BLACK -> AmoledColorScheme
+        AppThemeMode.NEON_LIGHT -> NeonLightColorScheme
+    }
+
+    val isLight = themeMode == AppThemeMode.NEON_LIGHT
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = colorScheme.background.toArgb()
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = colorScheme.surface.toArgb()
+                val insetsController = WindowCompat.getInsetsController(window, view)
+                insetsController.isAppearanceLightStatusBars = isLight
+                insetsController.isAppearanceLightNavigationBars = isLight
+            }
+        }
+    }
+
     MaterialTheme(
-        colorScheme = if (darkTheme) NeonDarkColorScheme else NeonLightColorScheme,
-        typography = NeonTypography,
+        colorScheme = colorScheme,
+        typography = NeonReelTypography,
         content = content
     )
 }

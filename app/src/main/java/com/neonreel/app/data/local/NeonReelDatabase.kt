@@ -5,7 +5,11 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 
-@Database(entities = [LibraryEntity::class], version = 1, exportSchema = false)
+@Database(
+    entities = [LibraryItemEntity::class],
+    version = 1,
+    exportSchema = false
+)
 abstract class NeonReelDatabase : RoomDatabase() {
     abstract fun libraryDao(): LibraryDao
 
@@ -15,6 +19,6 @@ abstract class NeonReelDatabase : RoomDatabase() {
                 context.applicationContext,
                 NeonReelDatabase::class.java,
                 "neonreel_library.db"
-            ).build()
+            ).fallbackToDestructiveMigration().build()
     }
 }
