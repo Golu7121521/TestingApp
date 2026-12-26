@@ -263,8 +263,7 @@ class MainActivity : Activity() {
         }
 
         val controlsHint = TextView(this).apply {
-            text = "Swipe Left / Right to Move
-Swipe Up to Jump  •  Swipe Down to Slide"
+            text = "Swipe Left / Right to Move\nSwipe Up to Jump  •  Swipe Down to Slide"
             setTextColor(Color.rgb(212, 196, 170))
             textSize = 13f
             gravity = Gravity.CENTER
@@ -399,10 +398,7 @@ Swipe Up to Jump  •  Swipe Down to Slide"
                 val best = prefs.getInt("high_score", 0)
                 gameOverBadge.visibility = if (snap.isNewBest) View.VISIBLE else View.GONE
                 gameOverStatsText.text =
-                    "Score: ${snap.score}
-Distance: ${snap.distanceMeters} m
-Coins Collected: ${snap.runCoins}
-Best Score: $best"
+                    "Score: ${snap.score}\nDistance: ${snap.distanceMeters} m\nCoins Collected: ${snap.runCoins}\nBest Score: $best"
             }
         }
 
@@ -430,8 +426,7 @@ Best Score: $best"
     private fun refreshMenuStats() {
         val best = prefs.getInt("high_score", 0)
         val totalCoins = prefs.getInt("total_coins", 0)
-        menuStatsText.text = "BEST SCORE: $best
-TOTAL COINS: $totalCoins"
+        menuStatsText.text = "BEST SCORE: $best\nTOTAL COINS: $totalCoins"
     }
 
     private fun toggleSound() {
