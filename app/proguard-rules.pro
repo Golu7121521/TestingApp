@@ -1,4 +1,2 @@
--keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
--keep class com.stremio.client.data.model.** { *; }
--dontwarn okhttp3.**
--dontwarn retrofit2.**
+# Keep OpenGL renderer and activity classes
+-keep class com.templerunner.game.** { *; }
