@@ -45,6 +45,8 @@ jobs:
 
       - name: Ensure Gradle Wrapper is ready
         shell: bash
+        env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
         run: |
           if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
             gradle wrapper --gradle-version 8.10.2 --no-daemon
