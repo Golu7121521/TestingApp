@@ -1,3 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Stremio Client</string>
+    <string name="app_name">CineStream</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_movies">Movies</string>
+    <string name="nav_web_series">Web Series</string>
+    <string name="nav_search">Search</string>
+    <string name="nav_watchlist">Watchlist</string>
+    <string name="watch_trailer">Watch Trailer</string>
+    <string name="no_trailer">No Trailer</string>
+    <string name="details">Details</string>
+    <string name="see_all">See All</string>
+    <string name="retry">Retry</string>
+    <string name="add_to_watchlist">Add to Watchlist</string>
+    <string name="in_watchlist">In Watchlist</string>
+    <string name="share">Share</string>
+    <string name="read_more">Read more</string>
+    <string name="show_less">Show less</string>
+    <string name="search_placeholder">Search movies and web series…</string>
+    <string name="search_empty_prompt">Search for your favorite movies and web series</string>
+    <string name="search_no_results">No movies or web series found</string>
+    <string name="watchlist_empty">Your watchlist is empty. Save movies and web series to watch later.</string>
 </resources>
