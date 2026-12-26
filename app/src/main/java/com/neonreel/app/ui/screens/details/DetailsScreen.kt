@@ -412,7 +412,7 @@ private fun DetailsContent(
         ) {
             detail.tagline?.let { tagline ->
                 Text(
-                    text = ""$tagline"",
+                    text = "\"$tagline\"",
                     style = MaterialTheme.typography.bodyMedium.copy(fontStyle = FontStyle.Italic),
                     color = MaterialTheme.colorScheme.primary
                 )

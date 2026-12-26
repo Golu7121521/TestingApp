@@ -265,17 +265,11 @@ fun SettingsScreen(
             title = { Text("Open-Source Licenses") },
             text = {
                 Text(
-                    "NeonReel is built with open-source software under Apache License 2.0:
-
-" +
-                        "• Kotlin & Kotlin Coroutines
-" +
-                        "• AndroidX Jetpack Compose, Material 3, Navigation, Room & DataStore
-" +
-                        "• Retrofit & OkHttp (Square)
-" +
-                        "• Gson (Google)
-" +
+                    "NeonReel is built with open-source software under Apache License 2.0:\n\n" +
+                        "• Kotlin & Kotlin Coroutines\n" +
+                        "• AndroidX Jetpack Compose, Material 3, Navigation, Room & DataStore\n" +
+                        "• Retrofit & OkHttp (Square)\n" +
+                        "• Gson (Google)\n" +
                         "• Coil Image Loader"
                 )
             },

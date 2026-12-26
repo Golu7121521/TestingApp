@@ -266,7 +266,7 @@ fun SearchScreen(
                     EmptyStateView(
                         icon = Icons.Rounded.SearchOff,
                         title = "No Matches Found",
-                        subtitle = "No movies or web series matched "${state.query.trim()}". Try another title or switch the filter."
+                        subtitle = "No movies or web series matched \"${state.query.trim()}\". Try another title or switch the filter."
                     )
                 }
                 else -> {
