@@ -1,102 +1,49 @@
 import java.util.Properties
 
 plugins {
-    alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
-    alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.ksp)
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
-fun loadTmdbApiKey(): String {
-    val envKey = System.getenv("TMDB_API_KEY")?.trim()
-    if (!envKey.isNullOrEmpty()) return envKey
-
-    val secretsFile = rootProject.file("secrets.properties")
-    if (secretsFile.exists()) {
-        val props = Properties()
-        secretsFile.inputStream().use { props.load(it) }
-        val fileKey = props.getProperty("TMDB_API_KEY")?.trim()
-        if (!fileKey.isNullOrEmpty()) return fileKey
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
     }
-
-    throw GradleException(
-        "Missing TMDB_API_KEY! Add TMDB_API_KEY in GitHub repository Settings -> " +
-            "Secrets and variables -> Actions, or create an untracked secrets.properties " +
-            "file in the project root with TMDB_API_KEY=your_key."
-    )
 }
-
-val tmdbApiKey = loadTmdbApiKey()
-val ciVersionCode = System.getenv("VERSION_CODE")?.toIntOrNull()?.coerceAtLeast(1) ?: 1
-val ciVersionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.$ciVersionCode"
-
-val releaseKeystorePath = System.getenv("RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
-val releaseKeyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
-val releaseKeyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
-val hasCustomReleaseSigning = releaseKeystorePath != null &&
-    releaseKeystorePassword != null &&
-    releaseKeyAlias != null &&
-    releaseKeyPassword != null &&
-    file(releaseKeystorePath).exists()
 
 android {
-    namespace = "com.neonreel.app"
+    namespace = "com.stremio.client"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.neonreel.app"
+        applicationId = "com.stremio.client"
         minSdk = 24
-        targetSdk = 35
-        versionCode = ciVersionCode
-        versionName = ciVersionName
+        targetSdk = 34
+        versionCode = 6
+        versionName = "1.5.0"
 
-        buildConfigField("String", "TMDB_API_KEY", "\"${tmdbApiKey.replace("\"", "\\\"")}\"")
-        buildConfigField("String", "TMDB_BASE_URL", "\"https://api.themoviedb.org/3/\"")
-        buildConfigField("String", "TMDB_IMAGE_BASE_URL", "\"https://image.tmdb.org/t/p/\"")
-
-        vectorDrawables {
-            useSupportLibrary = true
-        }
     }
 
-    signingConfigs {
-        if (hasCustomReleaseSigning) {
-            create("release") {
-                storeFile = file(releaseKeystorePath!!)
-                storePassword = releaseKeystorePassword
-                keyAlias = releaseKeyAlias
-                keyPassword = releaseKeyPassword
-            }
-        }
-    }
-
-    buildTypes {
-        release {
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            signingConfig = if (hasCustomReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
-        }
-        debug {
-            isMinifyEnabled = false
-        }
-    }
-
-    // Build ONLY arm64-v8a APK (no armeabi-v7a, x86, x86_64, or universal APK)
     splits {
         abi {
             isEnable = true
             reset()
             include("arm64-v8a")
             isUniversalApk = false
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("debug")
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
         }
     }
 
@@ -122,34 +69,44 @@ android {
 }
 
 dependencies {
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.androidx.activity.compose)
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
+    implementation(composeBom)
 
-    implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.ui)
-    implementation(libs.androidx.ui.graphics)
-    implementation(libs.androidx.ui.tooling.preview)
-    implementation(libs.androidx.material3)
-    implementation(libs.androidx.material.icons.extended)
-    implementation(libs.androidx.foundation)
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    implementation("androidx.activity:activity-compose:1.9.2")
 
-    implementation(libs.androidx.navigation.compose)
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.material:material-icons-extended")
 
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
-    ksp(libs.androidx.room.compiler)
+    implementation("androidx.navigation:navigation-compose:2.8.2")
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
 
-    implementation(libs.androidx.datastore.preferences)
+    // Media3 / ExoPlayer
+    implementation("androidx.media3:media3-exoplayer:1.5.0")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.0")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.0")
+    implementation("androidx.media3:media3-datasource-okhttp:1.5.0")
+    implementation("androidx.media3:media3-ui:1.5.0")
 
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.converter.gson)
-    implementation(libs.okhttp)
+    // FFmpeg audio decoders (AC3, EAC3, DTS, TrueHD...)
+    implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.5.0+1")
 
-    implementation(libs.coil.compose)
-    implementation(libs.kotlinx.coroutines.android)
+    // Built-in BitTorrent engine (arm64-v8a)
+    implementation("org.libtorrent4j:libtorrent4j:2.1.0-31")
+    implementation("org.libtorrent4j:libtorrent4j-android-arm64:2.1.0-31")
 
-    debugImplementation(libs.androidx.ui.tooling)
+    // Networking & Serialization
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-kotlinx-serialization:2.11.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
+
+    // Image loading
+    implementation("io.coil-kt:coil-compose:2.7.0")
 }
