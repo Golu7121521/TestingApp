@@ -1,3 +1,15 @@
 <resources>
-    <string name="app_name">Temple Runner 3D</string>
+    <string name="app_name">Slap Runner 3D</string>
+    <string name="play_button">PLAY</string>
+    <string name="chaser_audio_title">Chaser Voice (Man Chasing Behind)</string>
+    <string name="chaser_audio_hint">Pick MP3 file (Max 5 seconds)</string>
+    <string name="slap_audio_title">Main Character Slap Voices</string>
+    <string name="slap_audio_hint">Pick 4–5 MP3 files (Max 3 seconds each)</string>
+    <string name="pick_mp3">Pick MP3</string>
+    <string name="test_play">Play</string>
+    <string name="clear_audio">Clear</string>
+    <string name="no_audio_set">Default sound (No MP3 set)</string>
+    <string name="paused">GAME PAUSED</string>
+    <string name="resume">RESUME</string>
+    <string name="back_to_menu">MAIN MENU</string>
 </resources>

@@ -1,0 +1,14 @@
+<resources>
+    <style name="Theme.SlapRunner3D" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/accent_orange</item>
+        <item name="colorPrimaryVariant">#E65100</item>
+        <item name="colorOnPrimary">@color/text_primary</item>
+        <item name="colorSecondary">@color/accent_green</item>
+        <item name="android:statusBarColor">@color/bg_dark</item>
+        <item name="android:navigationBarColor">@color/bg_dark</item>
+    </style>
+
+    <style name="Theme.SlapRunner3D.Fullscreen" parent="Theme.SlapRunner3D">
+        <item name="android:windowFullscreen">true</item>
+    </style>
+</resources>

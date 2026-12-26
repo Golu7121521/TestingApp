@@ -1,2 +1,2 @@
-# Keep OpenGL renderer and activity classes
--keep class com.templerunner.game.** { *; }
+# Keep OpenGL ES engine classes
+-keep class com.game.slaprunner3d.engine.** { *; }

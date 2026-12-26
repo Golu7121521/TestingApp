@@ -1,21 +1,17 @@
-# Temple Runner 3D (Android)
+# Slap Runner 3D (Android Project + GitHub Actions Auto-Build)
 
-An endless 3D temple runner game built with native Kotlin and OpenGL ES 2.0 for Android phones.
+Complete native Android 3D endless runner game built with **Kotlin + OpenGL ES 2.0** and ready to build automatically on **GitHub Actions** without a PC.
 
-## Features
-- 3D endless ancient temple track with procedural stone textures, flickering torches, and atmospheric fog
-- Articulated 3D runner with smooth lane switching, jumping, fast-drop, and sliding
-- Four obstacle types: low stone barriers (jump), overhead beams (slide), temple pillars (dodge), and broken bridge gaps (jump)
-- Spinning golden coins, Coin Magnet power-up, Ancient Shield power-up, and a chasing Shadow Guardian
-- Procedural sound effects (with mute toggle) and saved High Score / Total Coins
-- Automated GitHub Actions workflow that triggers on every `push` and publishes ONLY the `arm64-v8a` APK directly to **GitHub Releases** (zero Actions Artifacts used)
+## Automatic GitHub Actions Build (ARM64 -> Releases Only)
+1. Create a new GitHub repository.
+2. Upload/push the contents of the `SlapRunner3D` folder (including the `.github/workflows/build-apk.yml` file) to your repository.
+3. The build **starts automatically on every push** (no manual workflow trigger needed).
+4. Once finished (~2–3 minutes), open the **Releases** tab of your repository and download `SlapRunner3D-arm64-v8a.apk` directly.
+   - Uses **zero GitHub Actions Artifacts** (uploads straight to Releases).
+   - Builds **only ARM64 (`arm64-v8a`)** APK.
+   - Make sure **Settings -> Actions -> General -> Workflow permissions** is set to **Read and write permissions** (already requested in workflow YAML).
 
-## Controls
-- **Swipe Left / Right**: Change lanes
-- **Swipe Up**: Jump
-- **Swipe Down**: Slide (or fast-drop while airborne)
-
-## Automated Build (No PC Needed)
-1. Upload/push this project to a GitHub repository.
-2. GitHub Actions automatically starts building the `arm64-v8a` APK on every push.
-3. Open the **Releases** section of your repository to download and install the APK on your Android phone.
+## Game Features
+- **Menu Screen**: `PLAY` button, custom Chaser MP3 picker (max 5s), and 5 custom Slap Voice MP3 slots (max 3s each) with preview and clear buttons.
+- **3D Intro Scene**: Main character squats doing the cartoon poop animation with stink particles while the chaser runs in and plays his custom 5s MP3 audio.
+- **3-Lane Endless Runner**: Left, Center, and Right tracks with swipe + tap controls, pedestrians across all lanes, hard slap animations, custom 3s MP3 slap voices, and flying knockback physics.

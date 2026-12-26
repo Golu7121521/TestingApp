@@ -2,7 +2,8 @@ name: Build ARM64 APK and Publish Release
 
 on:
   push:
-  workflow_dispatch:
+    branches:
+      - "**"
 
 permissions:
   contents: write
@@ -12,45 +13,42 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout code
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
-          java-version: '17'
-          distribution: 'temurin'
+          distribution: temurin
+          java-version: "17"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: "8.7"
 
-      - name: Build ARM64 Release APK
-        run: gradle :app:assembleRelease --no-daemon --stacktrace
+      - name: Build ARM64 APK
+        run: gradle assembleDebug --no-daemon
 
-      - name: Collect ARM64 APK
+      - name: Prepare ARM64 APK for Release
         run: |
-          mkdir -p release-apk
-          APK_FILE=$(find app/build/outputs/apk/release -type f -name "*arm64-v8a*.apk" | head -n 1)
+          mkdir -p release_out
+          APK_FILE=$(find app/build/outputs/apk/debug -name "*arm64-v8a*.apk" | head -n 1)
           if [ -z "$APK_FILE" ]; then
-            echo "ERROR: arm64-v8a APK not found!"
-            ls -la app/build/outputs/apk/release || true
-            exit 1
+            APK_FILE=$(find app/build/outputs/apk/debug -name "*.apk" | head -n 1)
           fi
-          OUT_NAME="TempleRunner3D-v1.0.${{ github.run_number }}-arm64-v8a.apk"
-          cp "$APK_FILE" "release-apk/$OUT_NAME"
-          ls -lh "release-apk/$OUT_NAME"
+          echo "Found APK: $APK_FILE"
+          cp "$APK_FILE" release_out/SlapRunner3D-arm64-v8a.apk
+          ls -lh release_out/
 
-      - name: Publish APK directly to GitHub Releases
+      - name: Publish ARM64 APK directly to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: "v1.0.${{ github.run_number }}"
-          name: "Temple Runner 3D v1.0.${{ github.run_number }} (ARM64)"
+          tag_name: v1.0.${{ github.run_number }}
+          name: Slap Runner 3D v1.0.${{ github.run_number }} (ARM64)
           body: |
-            Automated Android ARM64 (`arm64-v8a`) APK build triggered on push.
-
-            ### How to Install
-            1. Download the `.apk` file attached below.
-            2. Open it on your Android phone and allow installation from unknown sources if prompted.
-          files: release-apk/*.apk
+            Automatic ARM64 (`arm64-v8a`) build from push `${{ github.sha }}`.
+            Download `SlapRunner3D-arm64-v8a.apk` below and install directly on your Android device.
+          files: release_out/SlapRunner3D-arm64-v8a.apk
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

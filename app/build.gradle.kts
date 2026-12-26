@@ -4,16 +4,15 @@ plugins {
 }
 
 android {
-    namespace = "com.templerunner.game"
+    namespace = "com.game.slaprunner3d"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.templerunner.game"
-        minSdk = 24
+        applicationId = "com.game.slaprunner3d"
+        minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "1.0"
-
     }
 
     splits {
@@ -28,8 +27,6 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with Android's standard debug keystore so the APK installs directly on phones
-            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -48,5 +45,8 @@ android {
 }
 
 dependencies {
-    // Pure Android SDK + OpenGL ES 2.0 (fast builds, tiny APK, zero bloat)
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
+    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
 }
