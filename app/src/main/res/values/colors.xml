@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <color name="deep_dark">#0B0D12</color>
-    <color name="surface_charcoal">#161922</color>
-    <color name="cinema_red">#E50914</color>
-    <color name="rating_gold">#F5C518</color>
-    <color name="text_white">#FFFFFF</color>
-    <color name="text_gray">#A0A6B5</color>
-</resources>

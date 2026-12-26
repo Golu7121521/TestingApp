@@ -1,5 +1,6 @@
-# Keep TMDB DTO classes for Gson deserialization
--keep class com.movieapp.data.remote.** { *; }
-
-# Keep Android YouTube Player bridge classes
--keep class com.pierfrancescosoffritti.androidyoutubeplayer.** { *; }
+# Keep TMDB DTOs for Gson
+-keep class com.neonreel.app.data.remote.dto.** { *; }
+-keepattributes Signature
+-keepattributes *Annotation*
+-dontwarn okhttp3.**
+-dontwarn okio.**
