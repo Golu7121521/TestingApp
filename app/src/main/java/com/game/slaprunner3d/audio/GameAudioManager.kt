@@ -15,76 +15,220 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Plays custom user-selected MP3 files for the Chaser (max 5s) and Main Character Slaps (4-5 clips, max 3s),
- * with procedural cartoon sound effects as fallback when no custom MP3 is configured.
+ * Full audio engine:
+ * - Looping original upbeat cartoon background music (synthesized PCM, zero copyright issues)
+ * - Sound effects: UI click, running footsteps, cartoon slap impact, pedestrian fly-away whistle,
+ *   stumble/bump, game over sting
+ * - Non-overlapping custom MP3 dialogue playback (Chaser max 5s, 5 Slap slots max 3s randomly selected)
+ * - Master sound toggle + separate Music & SFX volume controls
  */
 class GameAudioManager(private val context: Context) {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var chaserPlayer: MediaPlayer? = null
-    private var slapPlayer: MediaPlayer? = null
-    private var chaserStopRunnable: Runnable? = null
-    private var slapStopRunnable: Runnable? = null
 
-    private var slapCycleIndex = 0
+    // Single dialogue player guarantees dialogues NEVER overlap
+    private var activeDialoguePlayer: MediaPlayer? = null
+    private var dialogueStopRunnable: Runnable? = null
 
-    fun playChaserVoice() {
-        val file = AudioPrefs.getChaserFile(context)
-        if (file.exists() && file.length() > 0L) {
-            playFile(file, AudioPrefs.MAX_CHASER_MS, isChaser = true)
-        } else {
-            playFallbackChaserBeep()
+    // Looping background music track
+    private var bgmTrack: AudioTrack? = null
+    private var isBgmRunning = false
+
+    private fun isSoundOn(): Boolean = AudioPrefs.isMasterSoundEnabled(context)
+    private fun musicGain(): Float = if (isSoundOn()) AudioPrefs.getMusicVolumePct(context) / 100f else 0f
+    private fun sfxGain(): Float = if (isSoundOn()) AudioPrefs.getSfxVolumePct(context) / 100f else 0f
+
+    fun applyVolumeSettings() {
+        val gain = musicGain()
+        try {
+            bgmTrack?.setVolume(gain * 0.45f)
+        } catch (_: Exception) {
+        }
+        if (!isSoundOn()) {
+            stopActiveDialogue()
         }
     }
 
-    fun playSlapVoice(specificSlotIndex: Int? = null) {
-        playFallbackSlapCrack()
+    fun startBackgroundMusic() {
+        if (isBgmRunning) {
+            applyVolumeSettings()
+            return
+        }
+        isBgmRunning = true
+        thread(isDaemon = true) {
+            try {
+                val sampleRate = 22050
+                // Cheerful 16-beat cartoon arcade melody loop (4 seconds)
+                val bpm = 120.0
+                val beatSec = 60.0 / bpm
+                val notes = doubleArrayOf(
+                    261.63, 329.63, 392.00, 329.63,
+                    293.66, 349.23, 440.00, 349.23,
+                    329.63, 392.00, 523.25, 392.00,
+                    293.66, 392.00, 493.88, 392.00
+                )
+                val bass = doubleArrayOf(
+                    130.81, 130.81, 146.83, 146.83,
+                    164.81, 164.81, 146.83, 196.00
+                )
+                val totalSec = notes.size * (beatSec * 0.5)
+                val numSamples = (sampleRate * totalSec).toInt()
+                val buffer = ShortArray(numSamples)
 
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val noteIdx = ((t / (beatSec * 0.5)).toInt()).coerceIn(0, notes.size - 1)
+                    val bassIdx = ((t / beatSec).toInt()).coerceIn(0, bass.size - 1)
+                    val localT = t % (beatSec * 0.5)
+                    val env = exp(-localT * 6.0)
+                    val lead = sin(2.0 * PI * notes[noteIdx] * t) * 0.35 * env
+                    val low = sin(2.0 * PI * bass[bassIdx] * t) * 0.25
+                    val sample = (lead + low).coerceIn(-1.0, 1.0)
+                    buffer[i] = (sample * Short.MAX_VALUE * 0.5).toInt().toShort()
+                }
+
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_GAME)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(sampleRate)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(buffer.size * 2)
+                    .setTransferMode(AudioTrack.MODE_STATIC)
+                    .build()
+
+                track.write(buffer, 0, buffer.size)
+                track.setLoopPoints(0, buffer.size, -1)
+                track.setVolume(musicGain() * 0.45f)
+                if (isBgmRunning) {
+                    track.play()
+                    bgmTrack = track
+                } else {
+                    track.release()
+                }
+            } catch (_: Exception) {
+                isBgmRunning = false
+            }
+        }
+    }
+
+    fun pauseBackgroundMusic() {
+        try {
+            bgmTrack?.pause()
+        } catch (_: Exception) {
+        }
+    }
+
+    fun resumeBackgroundMusic() {
+        applyVolumeSettings()
+        if (bgmTrack != null) {
+            try {
+                bgmTrack?.play()
+            } catch (_: Exception) {
+            }
+        } else {
+            startBackgroundMusic()
+        }
+    }
+
+    fun playMenuClick() {
+        val gain = sfxGain()
+        if (gain <= 0.01f) return
+        playShortTone(freqStart = 660.0, freqEnd = 880.0, durSec = 0.07, gain = gain * 0.45f)
+    }
+
+    fun playFootstep() {
+        val gain = sfxGain()
+        if (gain <= 0.01f) return
+        playNoiseBurst(durSec = 0.045, toneFreq = 110.0, decay = 48.0, gain = gain * 0.22f)
+    }
+
+    fun playIntroComedySound() {
+        val gain = sfxGain()
+        if (gain <= 0.01f) return
+        thread(isDaemon = true) {
+            try {
+                val sampleRate = 22050
+                val numSamples = (sampleRate * 0.42).toInt()
+                val buf = ShortArray(numSamples)
+                var phase = 0.0
+                for (i in 0 until numSamples) {
+                    val t = i.toDouble() / sampleRate
+                    val freq = 185.0 - 95.0 * (t / 0.42) + 16.0 * sin(2.0 * PI * 26.0 * t)
+                    phase += 2.0 * PI * freq / sampleRate
+                    val env = sin(PI * (i.toDouble() / numSamples))
+                    val s = (sin(phase) * 0.65 + sin(phase * 2.0) * 0.25) * env * gain
+                    buf[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.55).toInt().toShort()
+                }
+                playPcmOneShot(buf, sampleRate)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    fun playObstacleBump() {
+        val gain = sfxGain()
+        if (gain <= 0.01f) return
+        playShortTone(freqStart = 180.0, freqEnd = 65.0, durSec = 0.22, gain = gain * 0.75f)
+    }
+
+    fun playGameOverSound() {
+        val gain = sfxGain()
+        if (gain <= 0.01f) return
+        playShortTone(freqStart = 380.0, freqEnd = 120.0, durSec = 0.55, gain = gain * 0.65f)
+    }
+
+    fun playChaserDialogue() {
+        if (!isSoundOn()) return
+        val file = AudioPrefs.getChaserFile(context)
+        if (file.exists() && file.length() > 0L) {
+            playDialogueFile(file, AudioPrefs.MAX_CHASER_MS)
+        } else {
+            // Default cartoon chaser shout SFX
+            playShortTone(freqStart = 520.0, freqEnd = 360.0, durSec = 0.34, gain = sfxGain() * 0.55f)
+        }
+    }
+
+    fun playSlapInteraction(specificSlotIndex: Int? = null) {
+        if (!isSoundOn()) return
+        val gain = sfxGain()
+
+        // 1. Crisp cartoon slap impact + pedestrian fly-away whistle SFX
+        playNoiseBurst(durSec = 0.14, toneFreq = 250.0, decay = 32.0, gain = gain * 0.75f)
+        playShortTone(freqStart = 420.0, freqEnd = 980.0, durSec = 0.24, gain = gain * 0.35f)
+
+        // 2. Play specific slot (Settings preview) OR random configured slap MP3
         if (specificSlotIndex != null) {
-            val file = AudioPrefs.getSlapFile(context, specificSlotIndex)
-            if (file.exists() && file.length() > 0L) {
-                playFile(file, AudioPrefs.MAX_SLAP_MS, isChaser = false)
+            val f = AudioPrefs.getSlapFile(context, specificSlotIndex)
+            if (f.exists() && f.length() > 0L) {
+                playDialogueFile(f, AudioPrefs.MAX_SLAP_MS)
             }
             return
         }
 
         val slapFiles = AudioPrefs.getAvailableSlapFiles(context)
         if (slapFiles.isNotEmpty()) {
-            val chosen = slapFiles[slapCycleIndex % slapFiles.size]
-            slapCycleIndex++
-            playFile(chosen, AudioPrefs.MAX_SLAP_MS, isChaser = false)
+            val chosen = slapFiles[Random.nextInt(slapFiles.size)]
+            playDialogueFile(chosen, AudioPrefs.MAX_SLAP_MS)
         }
     }
 
-    fun playIntroPoopSound() {
-        thread(isDaemon = true) {
-            try {
-                val sampleRate = 22050
-                val numSamples = (sampleRate * 0.45).toInt()
-                val buffer = ShortArray(numSamples)
-                var phase = 0.0
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = 180.0 - 95.0 * (t / 0.45) + 18.0 * sin(2.0 * PI * 28.0 * t)
-                    phase += 2.0 * PI * freq / sampleRate
-                    val env = sin(PI * (i.toDouble() / numSamples))
-                    val sample = (sin(phase) * 0.6 + sin(phase * 2.0) * 0.25) * env
-                    buffer[i] = (sample * Short.MAX_VALUE * 0.45).toInt().toShort()
-                }
-                playPcm(buffer, sampleRate)
-            } catch (_: Exception) {
-            }
-        }
-    }
+    private fun playDialogueFile(file: File, maxDurationMs: Long) {
+        val vol = sfxGain()
+        if (vol <= 0.01f) return
 
-    private fun playFile(file: File, maxDurationMs: Long, isChaser: Boolean) {
         mainHandler.post {
             try {
-                if (isChaser) {
-                    stopChaser()
-                } else {
-                    stopSlap()
-                }
+                // Prevent overlapping dialogues
+                stopActiveDialogueInternal()
 
                 val player = MediaPlayer().apply {
                     setAudioAttributes(
@@ -94,75 +238,90 @@ class GameAudioManager(private val context: Context) {
                             .build()
                     )
                     setDataSource(file.absolutePath)
+                    setVolume(vol, vol)
                     setOnCompletionListener { mp ->
                         try {
                             mp.release()
                         } catch (_: Exception) {
                         }
-                        if (isChaser && chaserPlayer === mp) chaserPlayer = null
-                        if (!isChaser && slapPlayer === mp) slapPlayer = null
+                        if (activeDialoguePlayer === mp) {
+                            activeDialoguePlayer = null
+                        }
                     }
                     prepare()
                     start()
                 }
 
-                val stopTask = Runnable {
-                    if (isChaser) stopChaser() else stopSlap()
-                }
-
-                if (isChaser) {
-                    chaserPlayer = player
-                    chaserStopRunnable = stopTask
-                } else {
-                    slapPlayer = player
-                    slapStopRunnable = stopTask
-                }
+                activeDialoguePlayer = player
+                val stopTask = Runnable { stopActiveDialogueInternal() }
+                dialogueStopRunnable = stopTask
                 mainHandler.postDelayed(stopTask, maxDurationMs)
             } catch (_: Exception) {
+                stopActiveDialogueInternal()
             }
         }
     }
 
-    private fun playFallbackSlapCrack() {
+    fun stopActiveDialogue() {
+        mainHandler.post { stopActiveDialogueInternal() }
+    }
+
+    private fun stopActiveDialogueInternal() {
+        dialogueStopRunnable?.let { mainHandler.removeCallbacks(it) }
+        dialogueStopRunnable = null
+        try {
+            activeDialoguePlayer?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            activeDialoguePlayer?.release()
+        } catch (_: Exception) {
+        }
+        activeDialoguePlayer = null
+    }
+
+    private fun playShortTone(freqStart: Double, freqEnd: Double, durSec: Double, gain: Float) {
         thread(isDaemon = true) {
             try {
-                val sampleRate = 22050
-                val numSamples = (sampleRate * 0.16).toInt()
-                val buffer = ShortArray(numSamples)
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate
-                    val env = exp(-t * 32.0)
-                    val noise = (Random.nextDouble() * 2.0 - 1.0)
-                    val punch = sin(2.0 * PI * 240.0 * t) * 0.5
-                    val sample = (noise * 0.75 + punch) * env
-                    buffer[i] = (sample.coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.7).toInt().toShort()
+                val sr = 22050
+                val n = (sr * durSec).toInt()
+                val buf = ShortArray(n)
+                var phase = 0.0
+                for (i in 0 until n) {
+                    val frac = i.toDouble() / n
+                    val freq = freqStart + (freqEnd - freqStart) * frac
+                    phase += 2.0 * PI * freq / sr
+                    val env = sin(PI * frac)
+                    val s = sin(phase) * env * gain
+                    buf[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.6).toInt().toShort()
                 }
-                playPcm(buffer, sampleRate)
+                playPcmOneShot(buf, sr)
             } catch (_: Exception) {
             }
         }
     }
 
-    private fun playFallbackChaserBeep() {
+    private fun playNoiseBurst(durSec: Double, toneFreq: Double, decay: Double, gain: Float) {
         thread(isDaemon = true) {
             try {
-                val sampleRate = 22050
-                val numSamples = (sampleRate * 0.35).toInt()
-                val buffer = ShortArray(numSamples)
-                for (i in 0 until numSamples) {
-                    val t = i.toDouble() / sampleRate
-                    val freq = if (t < 0.16) 520.0 else 390.0
-                    val env = exp(-t * 4.5)
-                    val sample = sin(2.0 * PI * freq * t) * env
-                    buffer[i] = (sample * Short.MAX_VALUE * 0.45).toInt().toShort()
+                val sr = 22050
+                val n = (sr * durSec).toInt()
+                val buf = ShortArray(n)
+                for (i in 0 until n) {
+                    val t = i.toDouble() / sr
+                    val env = exp(-t * decay)
+                    val noise = Random.nextDouble() * 2.0 - 1.0
+                    val punch = sin(2.0 * PI * toneFreq * t) * 0.5
+                    val s = (noise * 0.72 + punch) * env * gain
+                    buf[i] = (s.coerceIn(-1.0, 1.0) * Short.MAX_VALUE * 0.75).toInt().toShort()
                 }
-                playPcm(buffer, sampleRate)
+                playPcmOneShot(buf, sr)
             } catch (_: Exception) {
             }
         }
     }
 
-    private fun playPcm(samples: ShortArray, sampleRate: Int) {
+    private fun playPcmOneShot(samples: ShortArray, sampleRate: Int) {
         val minBuf = AudioTrack.getMinBufferSize(
             sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
@@ -188,42 +347,23 @@ class GameAudioManager(private val context: Context) {
 
         track.write(samples, 0, samples.size)
         track.play()
-        val durationMs = (samples.size * 1000L) / sampleRate + 60L
+        val durationMs = (samples.size * 1000L) / sampleRate + 45L
         Thread.sleep(durationMs)
         track.stop()
         track.release()
     }
 
-    fun stopChaser() {
-        chaserStopRunnable?.let { mainHandler.removeCallbacks(it) }
-        chaserStopRunnable = null
-        try {
-            chaserPlayer?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            chaserPlayer?.release()
-        } catch (_: Exception) {
-        }
-        chaserPlayer = null
-    }
-
-    fun stopSlap() {
-        slapStopRunnable?.let { mainHandler.removeCallbacks(it) }
-        slapStopRunnable = null
-        try {
-            slapPlayer?.stop()
-        } catch (_: Exception) {
-        }
-        try {
-            slapPlayer?.release()
-        } catch (_: Exception) {
-        }
-        slapPlayer = null
-    }
-
     fun release() {
-        stopChaser()
-        stopSlap()
+        stopActiveDialogue()
+        isBgmRunning = false
+        try {
+            bgmTrack?.stop()
+        } catch (_: Exception) {
+        }
+        try {
+            bgmTrack?.release()
+        } catch (_: Exception) {
+        }
+        bgmTrack = null
     }
 }

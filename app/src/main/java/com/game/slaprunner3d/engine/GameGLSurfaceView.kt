@@ -19,6 +19,11 @@ class GameGLSurfaceView @JvmOverloads constructor(
         object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent): Boolean = true
 
+            override fun onSingleTapUp(e: MotionEvent): Boolean {
+                triggerSlap()
+                return true
+            }
+
             override fun onFling(
                 e1: MotionEvent?,
                 e2: MotionEvent,
@@ -28,12 +33,8 @@ class GameGLSurfaceView @JvmOverloads constructor(
                 if (e1 == null) return false
                 val diffX = e2.x - e1.x
                 val diffY = e2.y - e1.y
-                if (abs(diffX) > abs(diffY) && abs(diffX) > 65f) {
-                    if (diffX > 0) {
-                        moveRight()
-                    } else {
-                        moveLeft()
-                    }
+                if (abs(diffX) > abs(diffY) && abs(diffX) > 75f) {
+                    if (diffX > 0) moveRight() else moveLeft()
                     return true
                 }
                 return false
@@ -52,14 +53,11 @@ class GameGLSurfaceView @JvmOverloads constructor(
         renderMode = RENDERMODE_CONTINUOUSLY
     }
 
-    fun moveLeft() {
-        queueEvent { gameRenderer?.moveLeft() }
-    }
-
-    fun moveRight() {
-        queueEvent { gameRenderer?.moveRight() }
-    }
-
+    fun startMenuMode() = queueEvent { gameRenderer?.startMenuMode() }
+    fun startNewRun() = queueEvent { gameRenderer?.startNewRun() }
+    fun moveLeft() = queueEvent { gameRenderer?.moveLeft() }
+    fun moveRight() = queueEvent { gameRenderer?.moveRight() }
+    fun triggerSlap() = queueEvent { gameRenderer?.triggerManualSlap() }
     fun setPaused(paused: Boolean) {
         gameRenderer?.isPaused = paused
     }

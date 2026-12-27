@@ -15,12 +15,25 @@ android {
         versionName = "1.0"
     }
 
+    // Build ARM64-v8a APK ONLY (no ARMv7, no x86, no x86_64)
     splits {
         abi {
             isEnable = true
             reset()
             include("arm64-v8a")
             isUniversalApk = false
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            val ksPath = System.getenv("KEYSTORE_PATH")
+            if (!ksPath.isNullOrBlank()) {
+                storeFile = file(ksPath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "slaprunner123"
+                keyAlias = System.getenv("KEY_ALIAS") ?: "slaprunner"
+                keyPassword = System.getenv("KEY_PASSWORD") ?: "slaprunner123"
+            }
         }
     }
 
@@ -31,6 +44,12 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            val ksPath = System.getenv("KEYSTORE_PATH")
+            signingConfig = if (!ksPath.isNullOrBlank()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

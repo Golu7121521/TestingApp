@@ -22,7 +22,6 @@ class ShaderProgram {
             varying vec3 vNormal;
             varying float vDepth;
             void main() {
-                vec4 worldPos = uModelMatrix * vec4(aPosition, 1.0);
                 vNormal = normalize(mat3(uModelMatrix) * aNormal);
                 vec4 clipPos = uMvpMatrix * vec4(aPosition, 1.0);
                 vDepth = clipPos.z;
@@ -41,20 +40,20 @@ class ShaderProgram {
                 vec3 n = normalize(vNormal);
                 vec3 l = normalize(uLightDir);
                 float diff = max(dot(n, l), 0.0);
-                float ambient = 0.42;
-                vec3 litColor = uColor.rgb * (ambient + diff * 0.65);
-                float fogFactor = clamp((vDepth - 32.0) / 55.0, 0.0, 1.0);
+                float hemi = 0.36 + 0.14 * max(n.y, 0.0);
+                vec3 litColor = uColor.rgb * (hemi + diff * 0.62);
+                float fogFactor = clamp((vDepth - 34.0) / 56.0, 0.0, 1.0);
                 vec3 finalColor = mix(litColor, uFogColor, fogFactor);
                 gl_FragColor = vec4(finalColor, uColor.a);
             }
         """.trimIndent()
 
-        val vertexShader = compileShader(GLES20.GL_VERTEX_SHADER, vertexShaderCode)
-        val fragmentShader = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderCode)
+        val vs = compileShader(GLES20.GL_VERTEX_SHADER, vertexShaderCode)
+        val fs = compileShader(GLES20.GL_FRAGMENT_SHADER, fragmentShaderCode)
 
         programId = GLES20.glCreateProgram()
-        GLES20.glAttachShader(programId, vertexShader)
-        GLES20.glAttachShader(programId, fragmentShader)
+        GLES20.glAttachShader(programId, vs)
+        GLES20.glAttachShader(programId, fs)
         GLES20.glLinkProgram(programId)
 
         aPosition = GLES20.glGetAttribLocation(programId, "aPosition")

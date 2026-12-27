@@ -1,45 +1,62 @@
 package com.game.slaprunner3d.engine
 
-data class Pedestrian(
-    var lane: Int,              // 0 = Left, 1 = Center, 2 = Right
-    var x: Float,
-    var y: Float = 0f,
-    var z: Float,
-    val shirtR: Float,
-    val shirtG: Float,
-    val shirtB: Float,
-    val pantsR: Float,
-    val pantsG: Float,
-    val pantsB: Float,
-    var isSlapped: Boolean = false,
-    var vx: Float = 0f,
-    var vy: Float = 0f,
-    var vz: Float = 0f,
-    var rotX: Float = 0f,
-    var rotY: Float = 0f,
-    var rotZ: Float = 0f,
-    var vRotX: Float = 0f,
-    var vRotY: Float = 0f,
-    var vRotZ: Float = 0f,
+/**
+ * Pooled mutable entities to ensure zero garbage collection spikes during endless gameplay.
+ */
+class PooledPedestrian {
+    var active: Boolean = false
+    var lane: Int = 1
+    var x: Float = 0f
+    var y: Float = 0f
+    var z: Float = 0f
+    var shirtR: Float = 0.2f
+    var shirtG: Float = 0.7f
+    var shirtB: Float = 0.3f
+    var pantsR: Float = 0.18f
+    var pantsG: Float = 0.22f
+    var pantsB: Float = 0.34f
+    var hasHat: Boolean = false
+    var hatR: Float = 0.9f
+    var hatG: Float = 0.2f
+    var hatB: Float = 0.2f
+    var isSlapped: Boolean = false
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var vz: Float = 0f
+    var rotX: Float = 0f
+    var rotY: Float = 0f
+    var rotZ: Float = 0f
+    var vRotX: Float = 0f
+    var vRotY: Float = 0f
+    var vRotZ: Float = 0f
     var bobPhase: Float = 0f
-)
+}
 
-data class Particle(
-    var x: Float,
-    var y: Float,
-    var z: Float,
-    var vx: Float,
-    var vy: Float,
-    var vz: Float,
-    var r: Float,
-    var g: Float,
-    var b: Float,
-    var size: Float,
-    var life: Float,
-    var maxLife: Float
-)
+class PooledObstacle {
+    var active: Boolean = false
+    var lane: Int = 1
+    var x: Float = 0f
+    var z: Float = 0f
+    var hit: Boolean = false
+}
 
-data class SceneryProp(
+class PooledParticle {
+    var active: Boolean = false
+    var x: Float = 0f
+    var y: Float = 0f
+    var z: Float = 0f
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var vz: Float = 0f
+    var r: Float = 1f
+    var g: Float = 0.8f
+    var b: Float = 0.1f
+    var size: Float = 0.2f
+    var life: Float = 0f
+    var maxLife: Float = 0.5f
+}
+
+class PooledSceneryProp(
     var x: Float,
     var z: Float,
     val width: Float,
@@ -48,5 +65,5 @@ data class SceneryProp(
     val r: Float,
     val g: Float,
     val b: Float,
-    val isTree: Boolean = false
+    val type: Int // 0 = building, 1 = tree, 2 = street lamp
 )
