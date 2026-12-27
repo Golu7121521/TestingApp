@@ -564,10 +564,7 @@
                 android:layout_marginTop="14dp"
                 android:gravity="center"
                 android:lineSpacingExtra="6dp"
-                android:text="Score: 0
-Slaps: 0
-Distance: 0 m
-Best Score: 0"
+                android:text="Score: 0\nSlaps: 0\nDistance: 0 m\nBest Score: 0"
                 android:textColor="@color/text_primary"
                 android:textSize="17sp" />
 

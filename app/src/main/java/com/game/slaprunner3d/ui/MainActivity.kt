@@ -405,13 +405,9 @@ class MainActivity : AppCompatActivity(), GameRenderer.GameEventListener {
         val best = AudioPrefs.getBestScore(this)
 
         runOnUiThread {
-            val badge = if (isNewBest) "
-NEW BEST SCORE!" else ""
+            val badge = if (isNewBest) "\nNEW BEST SCORE!" else ""
             tvGameOverSummary.text =
-                "Score: $finalScore
-Slaps: $totalSlaps
-Distance: $distanceMeters m
-Best Score: $best$badge"
+                "Score: $finalScore\nSlaps: $totalSlaps\nDistance: $distanceMeters m\nBest Score: $best$badge"
             switchScreen(ScreenState.GAME_OVER)
         }
     }
