@@ -212,7 +212,7 @@ class AudioRecorderEngine(private val context: Context) {
     }
 
     fun renameRecording(item: RecordingItem, newName: String): RecordingItem? {
-        val clean = newName.trim().replace(Regex("[^a-zA-Z0-9_\- ]"), "")
+        val clean = newName.trim().replace(Regex("[^a-zA-Z0-9_\\- ]"), "")
         if (clean.isBlank()) return null
         val oldFile = File(item.filePath)
         val newFile = File(oldFile.parentFile, "$clean.wav")

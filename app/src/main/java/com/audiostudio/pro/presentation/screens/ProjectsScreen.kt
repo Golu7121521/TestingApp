@@ -193,7 +193,7 @@ fun ProjectsScreen(
             onDismissRequest = { deleteTarget = null },
             title = { Text("Delete Project?") },
             text = {
-                Text("Are you sure you want to permanently delete "${deleteTarget!!.name}"? This cannot be undone.")
+                Text("Are you sure you want to permanently delete \"${deleteTarget!!.name}\"? This cannot be undone.")
             },
             confirmButton = {
                 Button(

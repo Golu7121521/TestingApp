@@ -205,13 +205,9 @@ fun SettingsScreen(viewModel: MainViewModel) {
             title = { Text("Open-Source Licenses") },
             text = {
                 Text(
-                    "This application uses open-source libraries licensed under the Apache License 2.0:
-
-" +
-                        "• AndroidX Core, Lifecycle, Activity, Navigation, Room, DataStore
-" +
-                        "• Jetpack Compose & Material 3
-" +
+                    "This application uses open-source libraries licensed under the Apache License 2.0:\n\n" +
+                        "• AndroidX Core, Lifecycle, Activity, Navigation, Room, DataStore\n" +
+                        "• Jetpack Compose & Material 3\n" +
                         "• Kotlin Standard Library & Kotlinx Coroutines"
                 )
             },

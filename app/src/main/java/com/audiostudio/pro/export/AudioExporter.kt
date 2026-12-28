@@ -46,7 +46,7 @@ class AudioExporter(
             val exportsDir = StorageUtils.getWorkspaceDir(context, "exports")
             val safeName = exportConfig.fileName
                 .trim()
-                .replace(Regex("[^a-zA-Z0-9_\- ]"), "_")
+                .replace(Regex("[^a-zA-Z0-9_\\- ]"), "_")
                 .ifBlank { "AudioStudio_Mixdown" }
 
             val intermediateWav = File(context.cacheDir, "mixdown_temp_${System.currentTimeMillis()}.wav")

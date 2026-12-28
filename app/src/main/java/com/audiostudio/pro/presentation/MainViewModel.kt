@@ -179,7 +179,7 @@ class MainViewModel(
                 bitrateKbps = settings.value.defaultBitrateKbps,
                 fileName = created.name.replace(" ", "_")
             )
-            postMessage("Created project "${created.name}"")
+            postMessage("Created project \"${created.name}\"")
             onCreated()
         }
     }
@@ -208,14 +208,14 @@ class MainViewModel(
             if (_activeProject.value?.id == projectId) {
                 _activeProject.value = _activeProject.value?.copy(name = newName.trim())
             }
-            postMessage("Project renamed to "$newName"")
+            postMessage("Project renamed to \"$newName\"")
         }
     }
 
     fun duplicateProject(projectId: String) {
         viewModelScope.launch {
             val copy = container.projectRepository.duplicateProject(projectId)
-            if (copy != null) postMessage("Duplicated project as "${copy.name}"")
+            if (copy != null) postMessage("Duplicated project as \"${copy.name}\"")
         }
     }
 
@@ -293,7 +293,7 @@ class MainViewModel(
                 return@launch
             }
             addDecodedWavToActiveProject(file, displayName)
-            postMessage("Added "$displayName" to timeline.")
+            postMessage("Added \"$displayName\" to timeline.")
             onImported()
         }
     }
@@ -666,7 +666,7 @@ class MainViewModel(
         if (saved != null) {
             refreshRecordings()
             refreshStorageStats()
-            postMessage("Saved recording "${saved.name}"")
+            postMessage("Saved recording \"${saved.name}\"")
         }
     }
 
@@ -674,7 +674,7 @@ class MainViewModel(
         val renamed = container.recorderEngine.renameRecording(item, newName)
         if (renamed != null) {
             refreshRecordings()
-            postMessage("Renamed recording to "${renamed.name}"")
+            postMessage("Renamed recording to \"${renamed.name}\"")
         } else {
             postMessage("Could not rename recording.")
         }

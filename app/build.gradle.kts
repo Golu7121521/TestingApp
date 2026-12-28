@@ -16,7 +16,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = (System.getenv("APP_VERSION_CODE")?.toIntOrNull()) ?: 1
-        versionName = System.getenv("APP_VERSION_NAME") ?: "1.0.0"
+        versionName = System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -31,13 +31,17 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_FILE") ?: "${rootDir}/release-keystore.jks"
+            val keystorePath = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() }
+                ?: "${rootDir}/release-keystore.jks"
             val keystoreFile = File(keystorePath)
             if (keystoreFile.exists()) {
                 storeFile = keystoreFile
-                storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "audiostudio_dev_store"
-                keyAlias = System.getenv("KEY_ALIAS") ?: "audiostudio_key"
-                keyPassword = System.getenv("KEY_PASSWORD") ?: "audiostudio_dev_key"
+                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: "audiostudio_dev_pass"
+                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                    ?: "audiostudio_key"
+                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: "audiostudio_dev_pass"
             }
         }
     }
@@ -50,7 +54,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val keystorePath = System.getenv("KEYSTORE_FILE") ?: "${rootDir}/release-keystore.jks"
+            val keystorePath = System.getenv("KEYSTORE_FILE")?.takeIf { it.isNotBlank() } ?: "${rootDir}/release-keystore.jks"
             if (File(keystorePath).exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }

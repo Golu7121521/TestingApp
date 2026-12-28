@@ -211,8 +211,7 @@ fun ExportScreen(viewModel: MainViewModel) {
                         if (res.success && res.outputFilePath != null) {
                             Text("Export Validated & Ready", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "File: ${File(res.outputFilePath).name}
-Size: ${AudioTimeUtils.formatFileSize(res.fileSizeBytes)} • Duration: ${AudioTimeUtils.formatDurationShort(res.durationMs)}",
+                                "File: ${File(res.outputFilePath).name}\nSize: ${AudioTimeUtils.formatFileSize(res.fileSizeBytes)} • Duration: ${AudioTimeUtils.formatDurationShort(res.durationMs)}",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
