@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ott_background">#08090D</color>
+    <color name="ott_surface">#12141B</color>
+    <color name="ott_surface_secondary">#1B1E29</color>
+    <color name="ott_accent_primary">#8065FF</color>
+    <color name="ott_accent_secondary">#36B8FF</color>
+    <color name="ott_text_primary">#FFFFFF</color>
+    <color name="ott_text_secondary">#A5A8B5</color>
+</resources>

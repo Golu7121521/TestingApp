@@ -1,11 +1,29 @@
-# Keep Room database entities and DAOs
+# Keep Kotlinx Serialization models
+-keepattributes *Annotation*, InnerClasses
+-dontnote kotlinx.serialization.AnnotationsKt
+-keepclassmembers class kotlinx.serialization.json.** {
+    *** Companion;
+}
+-keepclasseswithmembers class kotlinx.serialization.json.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+-keep,includedescriptorclasses class com.premiumott.app.addons.model.**$$serializer { *; }
+-keepclassmembers class com.premiumott.app.addons.model.** {
+    *** Companion;
+}
+-keepclasseswithmembers class com.premiumott.app.addons.model.** {
+    kotlinx.serialization.KSerializer serializer(...);
+}
+
+# Room
 -keep class * extends androidx.room.RoomDatabase
--keep @androidx.room.Entity class *
 -dontwarn androidx.room.paging.**
 
-# Keep domain models serialized for project recovery
--keep class com.audiostudio.pro.domain.model.** { *; }
+# Media3 / ExoPlayer
+-dontwarn androidx.media3.**
+-keep class androidx.media3.** { *; }
 
-# Keep Coroutines
--keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
--keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+# Ktor / OkHttp
+-dontwarn io.ktor.**
+-dontwarn okhttp3.**
+-dontwarn okio.**
