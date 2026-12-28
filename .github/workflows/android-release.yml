@@ -1,189 +1,54 @@
-name: Build & Release Android ARM64 APK
-
+name: Android Release
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
-
 permissions:
   contents: write
-
+concurrency: release-${{ github.ref }}
 env:
-  GODOT_VERSION: "4.6.1"
-  GODOT_RELEASE_TAG: "4.6.1-stable"
-  APK_NAME: "FunnyRunner-Android-ARM64.apk"
-
+  GODOT: 4.5.1
 jobs:
-  build-android-arm64:
-    name: Build Signed ARM64-v8a APK
+  build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Verify Android SDK & Build Tools
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: 17}
+      - name: Unpack ZIP if uploaded
+        run: if [ -f FunnyRunner.zip ]; then unzip -o FunnyRunner.zip -x '.github/*'; fi
+      - name: Install Godot and templates
         run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          if [ ! -d "$SDK_ROOT/build-tools" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "build-tools;34.0.0" "platform-tools"
-          fi
-          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
-          echo "BUILD_TOOLS_DIR=$BUILD_TOOLS_DIR" >> "$GITHUB_ENV"
-          echo "Using Android Build Tools: $BUILD_TOOLS_DIR"
-
-      - name: Install Godot ${{ env.GODOT_VERSION }} Headless & Android Export Templates
+          B=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          wget -q $B/Godot_v$GODOT-stable_linux.x86_64.zip $B/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q Godot_v*_linux.x86_64.zip && mv Godot_v*_linux.x86_64 godot
+          T=~/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p $T && unzip -q -j Godot_v*.tpz 'templates/android*' 'templates/version.txt' -d $T
+      - name: Configure Android SDK
         run: |
-          mkdir -p /tmp/godot "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
-
-          curl -fSL "https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64.zip" \
-            -o /tmp/godot/godot.zip
-          unzip -q /tmp/godot/godot.zip -d /tmp/godot
-          mv /tmp/godot/Godot_v${GODOT_RELEASE_TAG}_linux.x86_64 /tmp/godot/godot
-          chmod +x /tmp/godot/godot
-
-          curl -fSL "https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE_TAG}/Godot_v${GODOT_RELEASE_TAG}_export_templates.tpz" \
-            -o /tmp/godot/templates.tpz
-          unzip -q /tmp/godot/templates.tpz -d /tmp/godot/tpl
-          mv /tmp/godot/tpl/templates/* "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable/"
-          rm -rf /tmp/godot/godot.zip /tmp/godot/templates.tpz /tmp/godot/tpl
-
-          echo "/tmp/godot" >> "$GITHUB_PATH"
-          /tmp/godot/godot --version
-
-      - name: Configure Android Signing Keystore
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platform-tools" "build-tools;35.0.0" "platforms;android-35" >/dev/null
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=3]\n[resource]\nexport/android/android_sdk_path="%s"\nexport/android/java_sdk_path="%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/editor_settings-4.5.tres
+      - name: Build APK
+        run: |
+          sed -i "s/^version\/code=.*/version\/code=$GITHUB_RUN_NUMBER/;s/^version\/name=.*/version\/name=\"1.0.$GITHUB_RUN_NUMBER\"/" project/export_presets.cfg
+          ./godot --headless --path project --import
+          K=$PWD/project/signing.p12
+          export GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$K GODOT_ANDROID_KEYSTORE_RELEASE_USER=key GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=android
+          ./godot --headless --path project --export-release Android $PWD/FunnyRunner-Android-ARM64.apk
+      - name: Verify APK
+        run: |
+          A=FunnyRunner-Android-ARM64.apk
+          test -s $A
+          $ANDROID_HOME/build-tools/35.0.0/apksigner verify $A
+          $ANDROID_HOME/build-tools/35.0.0/aapt dump badging $A | grep package
+          unzip -Z1 $A | grep '^lib/arm64-v8a/'
+          ! unzip -Z1 $A | grep '^lib/' | grep -v '^lib/arm64-v8a/'
+      - name: Publish release
+        if: github.event_name == 'push'
         env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          KEYSTORE_PATH="/tmp/funnyrunner-release.keystore"
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "Using repository release keystore from GitHub Secrets."
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
-            KS_USER="$ANDROID_KEY_ALIAS"
-            KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
-          else
-            echo "No custom keystore secret found; generating automatic signing keystore."
-            KS_USER="funnyrunner"
-            KS_PASS="funnyrunner_ci_key"
-            keytool -genkeypair -v \
-              -keystore "$KEYSTORE_PATH" \
-              -alias "$KS_USER" \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -storepass "$KS_PASS" -keypass "$KS_PASS" \
-              -dname "CN=FunnyRunner3D, OU=Mobile, O=FunnyRunner, L=Cloud, S=CI, C=US"
-          fi
-
-          mkdir -p "$HOME/.config/godot"
-          printf '%s\n' \
-            '[gd_resource type="EditorSettings" format=3]' \
-            '' \
-            '[resource]' \
-            "export/android/java_sdk_path = \"$JAVA_HOME\"" \
-            "export/android/android_sdk_path = \"$ANDROID_HOME\"" \
-            "export/android/debug_keystore = \"$KEYSTORE_PATH\"" \
-            "export/android/debug_keystore_user = \"$KS_USER\"" \
-            "export/android/debug_keystore_pass = \"$KS_PASS\"" \
-            > "$HOME/.config/godot/editor_settings-4.6.tres"
-          cp "$HOME/.config/godot/editor_settings-4.6.tres" "$HOME/.config/godot/editor_settings-4.tres"
-
-          VERSION_CODE="${{ github.run_number }}"
-          VERSION_NAME="1.0.${{ github.run_number }}"
-          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
-          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
-
-          sed -i "s|^version/code=.*|version/code=${VERSION_CODE}|g" project/export_presets.cfg
-          sed -i "s|^version/name=.*|version/name=\"${VERSION_NAME}\"|g" project/export_presets.cfg
-
-          printf '%s\n' \
-            "keystore/release=\"$KEYSTORE_PATH\"" \
-            "keystore/release_user=\"$KS_USER\"" \
-            "keystore/release_password=\"$KS_PASS\"" \
-            >> project/export_presets.cfg
-
-      - name: Enforce ARM64-v8a Only Configuration
-        run: |
-          grep -q '^architectures/arm64-v8a=true$' project/export_presets.cfg
-          grep -q '^architectures/armeabi-v7a=false$' project/export_presets.cfg
-          grep -q '^architectures/x86=false$' project/export_presets.cfg
-          grep -q '^architectures/x86_64=false$' project/export_presets.cfg
-          echo "Verified ARM64-v8a-only export configuration."
-
-      - name: Import & Validate Godot Project Resources
-        run: |
-          godot --headless --path project --import --quit || true
-          godot --headless --path project --import --quit
-
-      - name: Export Android ARM64 APK
-        run: |
-          mkdir -p build
-          godot --headless --path project --export-release "Android" "../build/${APK_NAME}"
-
-      - name: Verify APK Integrity, Signature & ARM64-v8a Architecture
-        run: |
-          APK_FILE="build/${APK_NAME}"
-          if [ ! -s "$APK_FILE" ]; then
-            echo "ERROR: APK file was not generated or is empty!"
-            exit 1
-          fi
-
-          echo "APK size: $(du -h "$APK_FILE" | cut -f1)"
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_FILE"
-
-          ABI_LIST=$(unzip -l "$APK_FILE" | awk '{print $4}' | grep '^lib/' || true)
-          echo "Bundled native libraries:"
-          echo "$ABI_LIST"
-
-          echo "$ABI_LIST" | grep -q '^lib/arm64-v8a/libgodot_android.so$'
-          if echo "$ABI_LIST" | grep -qE '^lib/(armeabi-v7a|x86|x86_64)/'; then
-            echo "ERROR: Unexpected non-ARM64 ABI found inside APK!"
-            exit 1
-          fi
-          echo "APK verification passed: valid signed ARM64-v8a-only Android package."
-
-      - name: Prepare Release Tag & Changelog
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          SHORT_SHA="${GITHUB_SHA::7}"
-          TAG="v${VERSION_NAME}-${SHORT_SHA}"
-          COMMIT_MSG=$(git log -1 --pretty=format:"%s")
-          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
-          printf '%s\n' \
-            "## Funny Runner 3D — ${TAG}" \
-            "" \
-            "- **Version:** ${VERSION_NAME} (Build ${VERSION_CODE})" \
-            "- **Architecture:** Android ARM64-v8a only (64-bit)" \
-            "- **Minimum Android:** Android 7.0 (API 24)" \
-            "- **Engine:** Godot ${GODOT_VERSION}" \
-            "- **Latest Change:** ${COMMIT_MSG}" \
-            "" \
-            "### How to Install on Your Android Phone" \
-            "1. Tap **${APK_NAME}** under **Assets** below to download it." \
-            "2. Open the downloaded APK and tap **Install** (allow *Install unknown apps* if prompted)." \
-            "3. Launch **Funny Runner 3D**, open **Voice & Audio Settings**, and pick your own MP3 voice clips!" \
-            > /tmp/release_notes.md
-
-      - name: Publish APK Directly to GitHub Releases
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          name: "Funny Runner 3D ${RELEASE_TAG}"
-          body_path: /tmp/release_notes.md
-          files: build/FunnyRunner-Android-ARM64.apk
-          fail_on_unmatched_files: true
-          make_latest: true
+          V=v1.0.$GITHUB_RUN_NUMBER
+          printf 'Version %s\nCommit %s\nArchitecture: arm64-v8a\n\nChanges: %s\n' $V $GITHUB_SHA "$(git log -1 --pretty=%s)" > notes.txt
+          gh release view $V >/dev/null 2>&1 && gh release upload $V *.apk --clobber || gh release create $V *.apk --target $GITHUB_SHA --title "Funny Runner $V" --notes-file notes.txt

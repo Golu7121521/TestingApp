@@ -1,42 +1,16 @@
-; Engine configuration file.
-; Generated for Funny Runner 3D (Godot 4.6)
-
 config_version=5
-
 [application]
-
-config/name="Funny Runner 3D"
-config/description="Humorous 3D Endless Runner for Android with Custom MP3 Voices"
-run/main_scene="res://scenes/MainMenu.tscn"
-config/features=PackedStringArray("4.6", "GL Compatibility")
-boot_splash/bg_color=Color(0.09, 0.14, 0.24, 1)
-boot_splash/image="res://textures/game_logo.png"
-config/icon="res://icon.png"
-
-[audio]
-
-buses/default_bus_layout="res://default_bus_layout.tres"
-
-[autoload]
-
-GameManager="*res://autoload/GameManager.gd"
-AudioManager="*res://autoload/AudioManager.gd"
-
+config/name="Funny Runner"
+run/main_scene="res://main.tscn"
+config/icon="res://icon.svg"
+config/quit_on_go_back=false
 [display]
-
 window/size/viewport_width=720
 window/size/viewport_height=1280
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 window/handheld/orientation=1
-
-[input_devices]
-
-pointing/emulate_touch_from_mouse=true
-
 [rendering]
-
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
-environment/defaults/default_clear_color=Color(0.45, 0.74, 0.96, 1)
