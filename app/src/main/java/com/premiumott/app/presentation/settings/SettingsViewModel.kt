@@ -3,6 +3,7 @@ package com.premiumott.app.presentation.settings
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import coil.annotation.ExperimentalCoilApi
 import coil.imageLoader
 import com.premiumott.app.domain.repository.LibraryRepository
 import com.premiumott.app.settings.SettingsDataStore
@@ -40,6 +41,7 @@ class SettingsViewModel(
         viewModelScope.launch { libraryRepository.clearSearchHistory() }
     }
 
+    @OptIn(ExperimentalCoilApi::class)
     fun clearCache(context: Context) {
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {

@@ -27,3 +27,8 @@
 -dontwarn io.ktor.**
 -dontwarn okhttp3.**
 -dontwarn okio.**
+# SLF4J (referenced by Ktor)
+-dontwarn org.slf4j.**
+-dontwarn org.slf4j.impl.StaticLoggerBinder
+-dontwarn java.lang.invoke.**
+-dontwarn javax.annotation.**
