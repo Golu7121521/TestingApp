@@ -43,7 +43,7 @@
     <string name="search_clear_history">Clear History</string>
     <string name="search_empty_title">Find Something Great</string>
     <string name="search_empty_subtitle">Search across your installed catalog addons by movie or TV show title.</string>
-    <string name="search_no_results">No results found for "%1$s".</string>
+    <string name="search_no_results">No results found for \"%1$s\".</string>
     <string name="search_filter_all">All</string>
 
     <!-- Details -->
@@ -136,11 +136,5 @@
     <string name="settings_version_label">Version %1$s</string>
     <string name="settings_about_body">PremiumOTT is a modular, addon-powered streaming client built with Kotlin, Jetpack Compose, and AndroidX Media3 ExoPlayer. All watchlists, history, and preferences remain stored locally on your device.</string>
     <string name="settings_privacy_body">PremiumOTT does not collect, sell, or transmit personal data to first-party servers. Addon requests are sent directly over HTTPS to the manifest endpoints you configure. Watch history, favorites, and search history stay strictly on-device in local Room storage.</string>
-    <string name="settings_licenses_body">Built with open-source software:
-• AndroidX &amp; Jetpack Compose (Apache 2.0)
-• AndroidX Media3 ExoPlayer (Apache 2.0)
-• Kotlin &amp; Coroutines (Apache 2.0)
-• Ktor Client (Apache 2.0)
-• Coil Image Loader (Apache 2.0)
-• Room &amp; DataStore (Apache 2.0)</string>
+    <string name="settings_licenses_body">Built with open-source software:\n• AndroidX &amp; Jetpack Compose (Apache 2.0)\n• AndroidX Media3 ExoPlayer (Apache 2.0)\n• Kotlin &amp; Coroutines (Apache 2.0)\n• Ktor Client (Apache 2.0)\n• Coil Image Loader (Apache 2.0)\n• Room &amp; DataStore (Apache 2.0)</string>
 </resources>

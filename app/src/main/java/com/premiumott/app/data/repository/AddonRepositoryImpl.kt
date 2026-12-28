@@ -92,7 +92,7 @@ class AddonRepositoryImpl(
             return@withContext try {
                 val manifest = addonClient.fetchManifest(normalizedUrl)
                 if (addonDao.findByAddonId(manifest.id) != null) {
-                    return@withContext AppResult.Error("Addon "${manifest.name}" is already installed.")
+                    return@withContext AppResult.Error("Addon \"${manifest.name}\" is already installed.")
                 }
                 val entity = manifestToEntity(normalizedUrl, manifest)
                 addonDao.upsert(entity)
