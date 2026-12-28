@@ -64,7 +64,7 @@ jobs:
           cp "$APK_FILE" "release_out/$OUT_NAME"
           ls -lh release_out/
 
-      - name: Publish ARM64 APK directly to GitHub Releases
+      - name: tag_name: slaprunner-v1.0.${{ github.run_number }}.${{ github.run_attempt }}
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
