@@ -50,7 +50,7 @@ class AudioExporter(
                 .ifBlank { "AudioStudio_Mixdown" }
 
             val intermediateWav = File(context.cacheDir, "mixdown_temp_${System.currentTimeMillis()}.wav")
-            val finalLocalFile = File(exportsDir, "$safeName.${exportConfig.extension}")
+            val finalLocalFile = File(exportsDir, "$safeName.${exportConfig.format.extension}")
 
             val mixResult = timelineEngine.renderProjectMixdownToWav(
                 project = project,

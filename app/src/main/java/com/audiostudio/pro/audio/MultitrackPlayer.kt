@@ -171,9 +171,9 @@ class MultitrackPlayer(private val context: Context) {
                             if (clip.endPositionMs <= chunkStartMs || clip.startPositionMs >= chunkEndMs) continue
                             val file = File(clip.sourceFilePath)
                             if (!file.exists()) continue
-                            val header = headerCache.getOrPut(clip.sourceFilePath) {
-                                WavFileCodec.parseHeader(file) ?: continue
-                            }
+                            val header = headerCache[clip.sourceFilePath]
+                                ?: WavFileCodec.parseHeader(file)?.also { headerCache[clip.sourceFilePath] = it }
+                                ?: continue
 
                             val clipStartFrame = (clip.startPositionMs * sampleRate) / 1000L
                             val clipEndFrame = (clip.endPositionMs * sampleRate) / 1000L
