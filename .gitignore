@@ -1,13 +1,15 @@
-*.iml
-.gradle
-/local.properties
-/.idea/
-.DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
-*.jks
+# Godot 4+ specific ignores
+project/.godot/
+project/*.translation
+
+# Build outputs
+build/
+*.apk
+*.aab
 *.keystore
-release-keystore.jks
+*.jks
+
+# OS / Editor files
+.DS_Store
+Thumbs.db
+*.tmp

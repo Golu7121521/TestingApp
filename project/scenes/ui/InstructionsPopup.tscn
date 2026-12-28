@@ -1,0 +1,67 @@
+[gd_scene load_steps=2 format=3]
+
+[sub_resource type="GDScript" id="1"]
+script/source = "extends ColorRect
+func _ready() -> void:
+	$Card/Margin/VBox/CloseBtn.pressed.connect(func(): AudioManager.play_sfx(\"button\"); visible = false)
+"
+
+[node name="InstructionsPopup" type="ColorRect"]
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.04, 0.06, 0.12, 0.88)
+script = SubResource("1")
+
+[node name="Card" type="PanelContainer" parent="."]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -310.0
+offset_top = -340.0
+offset_right = 310.0
+offset_bottom = 340.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Margin" type="MarginContainer" parent="Card"]
+layout_mode = 2
+theme_override_constants/margin_left = 22
+theme_override_constants/margin_top = 22
+theme_override_constants/margin_right = 22
+theme_override_constants/margin_bottom = 22
+
+[node name="VBox" type="VBoxContainer" parent="Card/Margin"]
+layout_mode = 2
+theme_override_constants/separation = 14
+
+[node name="Title" type="Label" parent="Card/Margin/VBox"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 30
+text = "HOW TO PLAY"
+horizontal_alignment = 1
+
+[node name="Body" type="Label" parent="Card/Margin/VBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_font_sizes/font_size = 20
+text = "1. SWIPE LEFT / RIGHT (or tap on-screen buttons) to switch between the 3 lanes.
+
+2. SWIPE UP (or tap JUMP) to leap over road cones, barriers, and bins.
+
+3. BUMP PEDESTRIANS to trigger funny cartoon slapstick knockbacks and earn +50 bonus points!
+
+4. DODGE OBSTACLES — hitting a barrier or cone ends your run!
+
+5. CUSTOM VOICES: Open 'Voice & Audio Settings' from the Main Menu to pick your own MP3 voice clips for the Chaser (up to 5s) and Main Character (5 clips, up to 3s each)."
+autowrap_mode = 3
+
+[node name="CloseBtn" type="Button" parent="Card/Margin/VBox"]
+custom_minimum_size = Vector2(0, 58)
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "GOT IT!"
