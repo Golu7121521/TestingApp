@@ -1,2 +1,13 @@
-.godot/
-*.apk
+*.iml
+.gradle
+/local.properties
+/.idea/
+.DS_Store
+/build
+/app/build
+/captures
+.externalNativeBuild
+.cxx
+*.jks
+*.keystore
+release-keystore.jks

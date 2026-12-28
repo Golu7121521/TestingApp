@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Audio Studio Pro</string>
+    <string name="notification_channel_export_name">Audio Export</string>
+    <string name="notification_channel_export_desc">Notifications for audio export progress and completion</string>
+    <string name="notification_channel_recording_name">Audio Recording</string>
+    <string name="notification_channel_recording_desc">Active audio recording status notification</string>
+</resources>
