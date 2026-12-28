@@ -4,10 +4,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#FFD600"
-        android:pathData="M54,18 L63,36 L83,31 L72,49 L90,60 L70,66 L74,86 L55,75 L40,89 L40,69 L21,66 L36,52 L26,34 L46,38 Z" />
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M45,42 L63,42 L63,66 L45,66 Z" />
+    <!-- Stylized DAW waveform bars -->
+    <path android:fillColor="#00E5FF" android:pathData="M24,44h6v20h-6z" />
+    <path android:fillColor="#00E5FF" android:pathData="M34,34h6v40h-6z" />
+    <path android:fillColor="#29B6F6" android:pathData="M44,24h6v60h-6z" />
+    <path android:fillColor="#FFAB40" android:pathData="M54,18h6v72h-6z" />
+    <path android:fillColor="#29B6F6" android:pathData="M64,28h6v52h-6z" />
+    <path android:fillColor="#00E5FF" android:pathData="M74,38h6v32h-6z" />
+    <path android:fillColor="#00E5FF" android:pathData="M84,46h6v16h-6z" />
 </vector>

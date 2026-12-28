@@ -5,78 +5,161 @@ on:
     branches:
       - main
       - master
-  workflow_dispatch:
+    tags:
+      - 'v*'
 
 permissions:
   contents: write
 
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build-arm64-release:
-    name: Build Signed ARM64 APK
+  build-and-release:
+    name: Build arm64-v8a APK & Publish Release
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
-          distribution: temurin
-          java-version: "17"
+          distribution: 'temurin'
+          java-version: '17'
 
-      - name: Set up Gradle 8.7
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle 8.11.1
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.7"
+          gradle-version: '8.11.1'
 
-      - name: Generate Release Signing Keystore
+      - name: Compute unique version tag and version code
+        id: version
         run: |
-          mkdir -p keystore
-          keytool -genkeypair -v \
-            -keystore keystore/slaprunner-release.jks \
-            -alias slaprunner \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass slaprunner123 \
-            -keypass slaprunner123 \
-            -dname "CN=SlapRunner3D, OU=Game, O=SlapRunner, L=City, ST=State, C=US"
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            VERSION_NAME="${TAG#v}"
+          else
+            LATEST_TAG=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1)
+            if [[ -z "${LATEST_TAG}" ]]; then
+              TAG="v1.0.0"
+            else
+              IFS='.' read -r MAJOR MINOR PATCH <<< "${LATEST_TAG#v}"
+              PATCH=$((PATCH + 1))
+              TAG="v${MAJOR}.${MINOR}.${PATCH}"
+              while git rev-parse "${TAG}" >/dev/null 2>&1; do
+                PATCH=$((PATCH + 1))
+                TAG="v${MAJOR}.${MINOR}.${PATCH}"
+              done
+            fi
+            VERSION_NAME="${TAG#v}"
+          fi
+          VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          echo "tag=${TAG}" >> "${GITHUB_OUTPUT}"
+          echo "version_name=${VERSION_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=${VERSION_CODE}" >> "${GITHUB_OUTPUT}"
+          echo "Resolved release tag: ${TAG} (versionCode=${VERSION_CODE})"
 
-      - name: Build ARM64-v8a Release APK
+      - name: Configure release signing keystore
+        id: signing
         env:
-          KEYSTORE_PATH: ${{ github.workspace }}/keystore/slaprunner-release.jks
-          KEYSTORE_PASSWORD: slaprunner123
-          KEY_ALIAS: slaprunner
-          KEY_PASSWORD: slaprunner123
-        run: gradle assembleRelease --no-daemon
-
-      - name: Prepare Release APK
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          mkdir -p release_out
-          APK_FILE=$(find app/build/outputs/apk/release -name "*arm64-v8a*.apk" | head -n 1)
-          if [ -z "$APK_FILE" ]; then
-            echo "ERROR: ARM64 release APK not found!"
-            ls -laR app/build/outputs/apk/
+          KEYSTORE_PATH="${GITHUB_WORKSPACE}/release-keystore.jks"
+          if [[ -n "${KEYSTORE_BASE64}" ]]; then
+            echo "${KEYSTORE_BASE64}" | base64 --decode > "${KEYSTORE_PATH}"
+            echo "signing_mode=custom-production-keystore" >> "${GITHUB_OUTPUT}"
+            echo "Using custom release signing keystore from repository secrets."
+          else
+            echo "WARNING: KEYSTORE_BASE64 secret is not configured."
+            echo "Generating a development release-signing fallback keystore for this build."
+            echo "Note: APKs signed with an ephemeral fallback keystore cannot be updated in-place over previous installs without uninstalling first. Configure KEYSTORE_BASE64 for persistent production signing."
+            keytool -genkeypair -v               -keystore "${KEYSTORE_PATH}"               -storepass "audiostudio_dev_store"               -alias "audiostudio_key"               -keypass "audiostudio_dev_key"               -keyalg RSA -keysize 2048 -validity 3650               -dname "CN=Audio Studio Pro Dev, OU=Mobile, O=AudioStudio, L=Studio, S=CA, C=US"
+            echo "signing_mode=development-fallback-keystore" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Run unit tests
+        run: gradle testDebugUnitTest --stacktrace
+
+      - name: Build ARM64-only release APK
+        env:
+          APP_VERSION_NAME: ${{ steps.version.outputs.version_name }}
+          APP_VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          KEYSTORE_FILE: ${{ github.workspace }}/release-keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
+
+      - name: Validate ARM64 release APK
+        id: validate_apk
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [[ ! -f "${APK_PATH}" ]]; then
+            echo "ERROR: Expected release APK not found at ${APK_PATH}"
             exit 1
           fi
-          OUT_NAME="SlapRunner3D-v1.0.${{ github.run_number }}-arm64-v8a-release.apk"
-          cp "$APK_FILE" "release_out/$OUT_NAME"
-          ls -lh release_out/
 
-      - name: Publish ARM64 APK directly to GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: slaprunner-v1.0.${{ github.run_number }}.${{ github.run_attempt }}
-          name: Slap Runner 3D v1.0.${{ github.run_number }} (ARM64)
-          body: |
-            ### Slap Runner 3D — Automatic ARM64 Release Build
-            - **Version:** `v1.0.${{ github.run_number }}`
-            - **Architecture:** `arm64-v8a` only
-            - **Commit:** `${{ github.sha }}`
-            - **Branch:** `${{ github.ref_name }}`
+          # Verify no non-arm64 native ABIs are bundled
+          DISALLOWED_ABIS=$(unzip -l "${APK_PATH}" | grep -E "lib/(armeabi-v7a|x86|x86_64)/" || true)
+          if [[ -n "${DISALLOWED_ABIS}" ]]; then
+            echo "ERROR: Disallowed CPU architectures detected in APK:"
+            echo "${DISALLOWED_ABIS}"
+            exit 1
+          fi
 
-            Download the `.apk` file below and install it directly on your ARM64 Android phone.
-          files: release_out/*.apk
+          RELEASE_APK="Audio-Studio-Pro-arm64-${{ steps.version.outputs.tag }}.apk"
+          cp "${APK_PATH}" "${RELEASE_APK}"
+          APK_SIZE=$(du -h "${RELEASE_APK}" | cut -f1)
+          echo "apk_filename=${RELEASE_APK}" >> "${GITHUB_OUTPUT}"
+          echo "apk_size=${APK_SIZE}" >> "${GITHUB_OUTPUT}"
+          echo "Validated ARM64 APK: ${RELEASE_APK} (${APK_SIZE})"
+
+      - name: Publish APK directly to GitHub Releases
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ steps.version.outputs.tag }}"
+          APK_FILE="${{ steps.validate_apk.outputs.apk_filename }}"
+          APK_SIZE="${{ steps.validate_apk.outputs.apk_size }}"
+          SIGNING_MODE="${{ steps.signing.outputs.signing_mode }}"
+
+          NOTES=$(cat <<EOF
+          ## Audio Studio Pro ${TAG}
+
+          - **Architecture:** arm64-v8a only (universal ARM64 APK)
+          - **APK Filename:** \`${APK_FILE}\`
+          - **APK Size:** ${APK_SIZE}
+          - **Signing Mode:** \`${SIGNING_MODE}\`
+          - **Commit:** \`${GITHUB_SHA}\`
+
+          ### Installation
+          Download \`${APK_FILE}\` directly from the **Assets** section below and install it on any 64-bit ARM Android 8.0+ device.
+          EOF
+          )
+
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${APK_FILE}" --clobber
+          else
+            gh release create "${TAG}" "${APK_FILE}"               --title "Audio Studio Pro ${TAG}"               --notes "${NOTES}"
+          fi
+
+          RELEASE_URL=$(gh release view "${TAG}" --json url -q .url)
+          echo "============================================================"
+          echo "Published APK: ${APK_FILE}"
+          echo "GitHub Release URL: ${RELEASE_URL}"
+          echo "============================================================"
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${GITHUB_WORKSPACE}/release-keystore.jks"
