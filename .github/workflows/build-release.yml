@@ -1,0 +1,85 @@
+name: Build ARM64 APK and Publish Release
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-arm64-release:
+    name: Build ARM64 Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for Gradle wrapper
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests
+        run: ./gradlew testReleaseUnitTest --no-daemon
+
+      - name: Build ARM64 Release APK
+        run: ./gradlew assembleRelease --no-daemon
+
+      - name: Verify ARM64-only ABI and stage APK
+        id: stage
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "Release APK not found at $APK_PATH"
+            exit 1
+          fi
+          echo "=== Native libraries packaged inside APK ==="
+          unzip -l "$APK_PATH" | grep -E "lib/.*\.so" || true
+          if unzip -l "$APK_PATH" | grep -qE "lib/(armeabi-v7a|x86|x86_64)/"; then
+            echo "ERROR: Non-arm64 native libraries found in APK!"
+            exit 1
+          fi
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          OUT_APK="CineStream-v${VERSION_NAME}-arm64-v8a.apk"
+          cp "$APK_PATH" "$OUT_APK"
+          ls -lh "$OUT_APK"
+          echo "tag=v${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "apk=$OUT_APK" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish directly to GitHub Releases (no artifacts)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.stage.outputs.tag }}"
+          APK="${{ steps.stage.outputs.apk }}"
+          VERSION="${{ steps.stage.outputs.version }}"
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --clobber
+          else
+            gh release create "$TAG" "$APK" \
+              --title "CineStream v${VERSION} (arm64-v8a)" \
+              --notes "Automated ARM64 release build from commit \`${GITHUB_SHA::7}\` (${COMMIT_MSG}).
+
+          - **Architecture:** \`arm64-v8a\` only
+          - **Direct download:** Attached APK below (no GitHub Actions artifact quota used)" \
+              --latest
+          fi
