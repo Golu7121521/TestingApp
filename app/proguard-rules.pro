@@ -1,4 +1,0 @@
--keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
--keep class com.stremio.client.data.model.** { *; }
--dontwarn okhttp3.**
--dontwarn retrofit2.**
