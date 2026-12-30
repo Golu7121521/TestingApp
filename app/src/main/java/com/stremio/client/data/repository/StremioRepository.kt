@@ -77,6 +77,13 @@ class StremioRepository(private val api: StremioApi) {
         api.getCatalog(url).metas
     }
 
+    suspend fun fetchRelated(
+        type: String,
+        id: String
+    ): Result<List<MetaPreview>> = runCatching {
+        TmdbSource.related(type, id)
+    }
+
     suspend fun fetchMeta(
         addonBaseUrl: String,
         type: String,

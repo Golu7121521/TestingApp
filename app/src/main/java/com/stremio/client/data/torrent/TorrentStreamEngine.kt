@@ -1,7 +1,6 @@
 package com.stremio.client.data.torrent
 
 import android.content.Context
-import android.os.Environment
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -18,6 +17,7 @@ import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 data class TorrentPlaybackState(
     val isPreparing: Boolean = false,
@@ -27,6 +27,16 @@ data class TorrentPlaybackState(
     val peers: Int = 0,
     val seeds: Int = 0,
     val localStreamUrl: String? = null,
+    val errorMessage: String? = null
+)
+
+data class TorrentDownloadProgress(
+    val fileName: String,
+    val filePath: String,
+    val downloadedBytes: Long,
+    val totalBytes: Long,
+    val speedKbps: Int,
+    val isFinished: Boolean,
     val errorMessage: String? = null
 )
 
@@ -40,6 +50,11 @@ object TorrentStreamEngine {
 
     private val _playbackState = MutableStateFlow(TorrentPlaybackState())
     val playbackState: StateFlow<TorrentPlaybackState> = _playbackState.asStateFlow()
+
+    /** Progress (0 to 1) of running torrent downloads, by file name. */
+    val downloads = ConcurrentHashMap<String, Float>()
+    private val backgroundJobs = ConcurrentHashMap<String, Job>()
+    private val backgroundHandles = ConcurrentHashMap<String, TorrentHandle>()
 
     @Synchronized
     private fun ensureSession(): SessionManager {
@@ -117,7 +132,6 @@ object TorrentStreamEngine {
                 th.resume()
 
                 val targetFile = File(streamDir, targetRelPath)
-                // A file on disk can be full of holes, so only serve pieces that have really arrived
                 val offset = files.fileOffset(targetIndex)
                 val pieceLen = torrentInfo.pieceLength().toLong()
                 val firstPiece = (offset / pieceLen).toInt()
@@ -177,59 +191,90 @@ object TorrentStreamEngine {
         }
     }
 
-    /** Progress (0 to 1) of running torrent downloads, by file name. */
-    val downloads = java.util.concurrent.ConcurrentHashMap<String, Float>()
-
     fun startBackgroundDownload(
         context: Context,
+        downloadId: String,
         magnetUri: String,
         preferredFileIdx: Int? = null,
-        onStatus: (String) -> Unit
+        onStatus: (String) -> Unit,
+        onProgress: (TorrentDownloadProgress) -> Unit = {}
     ) {
-        scope.launch {
+        val job = scope.launch {
             try {
-                onStatus("Starting torrent download...")
+                onStatus("Connecting to peers...")
                 val sm = ensureSession()
-                val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                    ?: File(context.filesDir, "downloads").apply { mkdirs() }
+                val downloadDir = File(context.filesDir, "inapp_downloads/torrents").apply { mkdirs() }
 
                 val metadataBytes = sm.fetchMagnet(magnetUri, 30, downloadDir)
                 if (metadataBytes == null || metadataBytes.isEmpty()) {
-                    onStatus("Download failed: could not fetch torrent metadata.")
+                    val msg = "Could not fetch torrent metadata."
+                    onStatus("Download failed: $msg")
+                    onProgress(TorrentDownloadProgress("", "", 0L, 0L, 0, false, msg))
                     return@launch
                 }
 
                 val torrentInfo = TorrentInfo.bdecode(metadataBytes)
                 val targetIndex = selectVideoFileIndex(torrentInfo, preferredFileIdx)
                 val files = torrentInfo.files()
-                val fileName = File(files.filePath(targetIndex)).name
+                val relPath = files.filePath(targetIndex)
+                val targetFile = File(downloadDir, relPath)
+                val fileName = targetFile.name
+                val totalSize = files.fileSize(targetIndex)
 
                 sm.download(torrentInfo, downloadDir)
                 delay(500)
-                sm.find(torrentInfo.infoHash())?.let { th ->
+                val handle = sm.find(torrentInfo.infoHash())
+                if (handle != null) {
+                    backgroundHandles[downloadId] = handle
                     val priorities = Array(files.numFiles()) { idx ->
                         if (idx == targetIndex) Priority.TOP_PRIORITY else Priority.IGNORE
                     }
-                    th.prioritizeFiles(priorities)
-                    th.resume()
+                    handle.prioritizeFiles(priorities)
+                    handle.resume()
                 }
-                onStatus("Downloading $fileName. See Library.")
-                val done = context.getSharedPreferences("torrent_done", 0)
-                done.edit().remove(fileName).apply()
-                while (true) {
-                    val handle = sm.find(torrentInfo.infoHash()) ?: break
-                    val status = handle.status()
-                    downloads[fileName] = status.progress()
+                onStatus("Downloading $fileName in app. Check Library.")
+
+                while (isActive) {
+                    val th = sm.find(torrentInfo.infoHash()) ?: break
+                    val status = th.status()
+                    val prog = status.progress().coerceIn(0f, 1f)
+                    val doneBytes = if (totalSize > 0L) (totalSize * prog).toLong() else status.totalDone()
+                    val speedKbps = status.downloadRate() / 1024
+                    downloads[fileName] = prog
+
+                    onProgress(
+                        TorrentDownloadProgress(
+                            fileName = fileName,
+                            filePath = targetFile.absolutePath,
+                            downloadedBytes = doneBytes,
+                            totalBytes = totalSize,
+                            speedKbps = speedKbps,
+                            isFinished = status.isFinished
+                        )
+                    )
+
                     if (status.isFinished) {
-                        done.edit().putBoolean(fileName, true).apply()
                         break
                     }
                     delay(1000)
                 }
                 downloads.remove(fileName)
             } catch (e: Exception) {
-                onStatus("Download error: ${e.message ?: "Unknown error"}")
+                val msg = e.message ?: "Unknown error"
+                onStatus("Download error: $msg")
+                onProgress(TorrentDownloadProgress("", "", 0L, 0L, 0, false, msg))
+            } finally {
+                backgroundJobs.remove(downloadId)
+                backgroundHandles.remove(downloadId)
             }
+        }
+        backgroundJobs[downloadId] = job
+    }
+
+    fun cancelBackgroundDownload(downloadId: String) {
+        backgroundJobs.remove(downloadId)?.cancel()
+        backgroundHandles.remove(downloadId)?.let { th ->
+            runCatching { sessionManager?.remove(th) }
         }
     }
 

@@ -51,6 +51,17 @@ object TmdbSource {
     private fun JSONObject.title() = optString("title").ifBlank { optString("name") }
     private fun JSONObject.year() = optString("release_date").ifBlank { optString("first_air_date") }.take(4)
 
+    private fun JSONObject.toMetaPreview(type: String): MetaPreview = MetaPreview(
+        id = "tmdb:${optInt("id")}",
+        type = type,
+        name = title(),
+        poster = image(optString("poster_path")),
+        background = image(optString("backdrop_path"), "w1280"),
+        description = optString("overview"),
+        releaseInfo = year(),
+        imdbRating = optDouble("vote_average", 0.0).takeIf { it > 0.0 }?.let { "%.1f".format(it) }
+    )
+
     fun manifest(): InstalledAddon {
         fun row(type: String, id: String, name: String) = CatalogDefinition(type, id, name)
         val search = listOf(CatalogExtra("search"))
@@ -84,24 +95,32 @@ object TmdbSource {
             id == "south" -> "$discover&with_original_language=ta%7Cte%7Cml%7Ckn"
             else -> "$kind/$id"
         }
-        return get(path).items("results").map {
-            MetaPreview(
-                id = "tmdb:${it.optInt("id")}", type = type, name = it.title(),
-                poster = image(it.optString("poster_path")),
-                background = image(it.optString("backdrop_path"), "w1280"),
-                description = it.optString("overview"), releaseInfo = it.year(),
-                imdbRating = "%.1f".format(it.optDouble("vote_average", 0.0))
-            )
+        return get(path).items("results").map { it.toMetaPreview(type) }
+    }
+
+    private suspend fun resolveTmdbNumber(kind: String, id: String): Int? {
+        return if (id.startsWith("tt")) {
+            get("find/$id?external_source=imdb_id").items("${kind}_results").firstOrNull()?.optInt("id")
+        } else {
+            id.removePrefix("tmdb:").substringBefore(":").toIntOrNull()
         }
+    }
+
+    suspend fun related(type: String, id: String): List<MetaPreview> {
+        val kind = if (type == "series") "tv" else "movie"
+        val number = resolveTmdbNumber(kind, id) ?: return emptyList()
+        val rec = runCatching { get("$kind/$number/recommendations").items("results") }.getOrDefault(emptyList())
+        val raw = if (rec.isNotEmpty()) rec else runCatching { get("$kind/$number/similar").items("results") }.getOrDefault(emptyList())
+        return raw
+            .filter { it.optInt("id") > 0 && it.title().isNotBlank() }
+            .distinctBy { it.optInt("id") }
+            .take(18)
+            .map { it.toMetaPreview(type) }
     }
 
     suspend fun meta(type: String, id: String): MetaDetail? {
         val kind = if (type == "series") "tv" else "movie"
-        val number = if (id.startsWith("tt")) {
-            get("find/$id?external_source=imdb_id").items("${kind}_results").firstOrNull()?.optInt("id")
-        } else {
-            id.removePrefix("tmdb:").substringBefore(":").toIntOrNull()
-        } ?: return null
+        val number = resolveTmdbNumber(kind, id) ?: return null
         val data = get("$kind/$number?append_to_response=credits,external_ids")
         val imdb = data.optJSONObject("external_ids")?.optString("imdb_id").orEmpty().takeIf { it.startsWith("tt") }
         val episodeBase = imdb ?: "tmdb:$number"
