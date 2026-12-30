@@ -173,7 +173,7 @@ fun SearchScreen(
             }
 
             query.isNotEmpty() && query == state.searchedQuery -> {
-                EmptyState("No results found", "Nothing matched "$query". Try another title or keyword.")
+                EmptyState("No results found", "Nothing matched \"$query\". Try another title or keyword.")
             }
 
             else -> {
