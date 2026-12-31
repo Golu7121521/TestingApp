@@ -123,6 +123,8 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.quickjs.kt)
+    implementation(libs.libtorrent4j)
+    implementation(libs.libtorrent4j.arm64)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 

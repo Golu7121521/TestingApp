@@ -53,8 +53,9 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
         container.storage.watchHistory,
         container.storage.watchlist
     ) { (loading, rows, err), refreshing, history, watchlist ->
-        val popularRow = rows.firstOrNull { it.catalog.type == "movie" && it.catalog.id == "top" }
-            ?: rows.firstOrNull()
+        val popularRow = rows.firstOrNull {
+            it.catalog.type == "movie" && it.catalog.id in setOf("trending-movies", "popular-movies", "top")
+        } ?: rows.firstOrNull()
         val hero = popularRow?.items?.filter { !it.background.isNullOrBlank() || !it.poster.isNullOrBlank() }
             ?.take(6) ?: emptyList()
 
@@ -124,7 +125,7 @@ class HomeViewModel(private val container: AppContainer) : ViewModel() {
                     val requiredExtras = cat.extra.filter { it.isRequired }.map { it.name }
                     requiredExtras.all { it == "genre" && cat.genreOptions().isNotEmpty() }
                 }
-                .take(8)
+                .take(14)
                 .map { cat ->
                     val defaultGenre = if (cat.isGenreRequired()) cat.genreOptions().firstOrNull() else null
                     val typeLabel = when (cat.type.lowercase()) {

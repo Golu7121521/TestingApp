@@ -1,16 +1,35 @@
 package com.cinestream.app.ui.search
 
-import androidx.compose.foundation.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.*
-import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Gavel
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.SentimentVerySatisfied
+import androidx.compose.material.icons.rounded.TheaterComedy
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -19,26 +38,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import coil3.compose.AsyncImage
-import com.cinestream.app.data.model.*
-import com.cinestream.app.ui.components.*
-import com.cinestream.app.ui.theme.CineColors
-
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.cinestream.app.AppContainer
+import com.cinestream.app.data.download.Downloads
+import com.cinestream.app.data.model.AppSettings
 import com.cinestream.app.data.model.MetaSummary
+import com.cinestream.app.ui.components.EmptyState
+import com.cinestream.app.ui.components.Pills
 import com.cinestream.app.ui.components.PosterCard
+import com.cinestream.app.ui.components.ScreenTitle
+import com.cinestream.app.ui.theme.CineColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -93,7 +110,7 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         val searching = values[3] as Boolean
         @Suppress("UNCHECKED_CAST")
         val res = values[4] as List<MetaSummary>
-        val settings = values[5] as com.cinestream.app.data.model.AppSettings
+        val settings = values[5] as AppSettings
         val err = values[6] as String?
 
         val filtered = when (f) {
@@ -165,21 +182,31 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
         searchJob = viewModelScope.launch {
             _isSearching.value = true
             _error.value = null
+            val aliases = when (genre.lowercase()) {
+                "sci-fi" -> listOf("Sci-Fi", "Science Fiction", "Sci-Fi & Fantasy")
+                "action" -> listOf("Action", "Action & Adventure")
+                else -> listOf(genre)
+            }
             val addons = container.storage.catalogAddons.value.filter { it.enabled }
             val catalogTargets = addons.flatMap { addon ->
-                addon.catalogs.filter { cat ->
-                    cat.supportsGenre() && !cat.isGenreRequired() && genre in cat.genreOptions()
-                }.distinctBy { it.type }.map { addon to it }
+                addon.catalogs.mapNotNull { cat ->
+                    if (!cat.supportsGenre() || cat.isGenreRequired()) return@mapNotNull null
+                    val options = cat.genreOptions()
+                    val matched = aliases.firstOrNull { alias ->
+                        options.any { it.equals(alias, ignoreCase = true) }
+                    } ?: return@mapNotNull null
+                    Triple(addon, cat, matched)
+                }.distinctBy { "${it.first.manifestUrl}:${it.second.type}" }
             }
             val merged = coroutineScope {
-                catalogTargets.map { (addon, cat) ->
+                catalogTargets.map { (addon, cat, matchedGenre) ->
                     async {
                         runCatching {
                             container.catalogClient.fetchCatalog(
                                 addon = addon,
                                 type = cat.type,
                                 catalogId = cat.id,
-                                genre = genre
+                                genre = matchedGenre
                             )
                         }.getOrDefault(emptyList())
                     }
@@ -243,83 +270,297 @@ class SearchViewModel(private val container: AppContainer) : ViewModel() {
     }
 }
 
-private val QUICK_GENRES = listOf(
-    "Action", "Adventure", "Animation", "Comedy",
-    "Crime", "Drama", "Fantasy", "Horror",
-    "Mystery", "Romance", "Sci-Fi", "Thriller"
+private data class GenreCardSpec(
+    val name: String,
+    val startColor: Color,
+    val endColor: Color,
+    val icon: ImageVector
+)
+
+private val GENRE_CARDS = listOf(
+    GenreCardSpec("Action", Color(0xFFB91C1C), Color(0xFF450A0A), Icons.Rounded.LocalFireDepartment),
+    GenreCardSpec("Sci-Fi", Color(0xFF0369A1), Color(0xFF082F49), Icons.Rounded.RocketLaunch),
+    GenreCardSpec("Thriller", Color(0xFF0F766E), Color(0xFF042F2E), Icons.Rounded.Psychology),
+    GenreCardSpec("Comedy", Color(0xFFB45309), Color(0xFF451A03), Icons.Rounded.SentimentVerySatisfied),
+    GenreCardSpec("Drama", Color(0xFF4338CA), Color(0xFF1E1B4B), Icons.Rounded.TheaterComedy),
+    GenreCardSpec("Horror", Color(0xFF6B21A8), Color(0xFF2E1065), Icons.Rounded.Visibility),
+    GenreCardSpec("Animation", Color(0xFF15803D), Color(0xFF052E16), Icons.Rounded.AutoAwesome),
+    GenreCardSpec("Romance", Color(0xFFBE185D), Color(0xFF500724), Icons.Rounded.Favorite),
+    GenreCardSpec("Crime", Color(0xFF7C2D12), Color(0xFF27130A), Icons.Rounded.Gavel),
+    GenreCardSpec("Documentary", Color(0xFF334155), Color(0xFF0F172A), Icons.Rounded.Public)
 )
 
 @Composable
 fun SearchScreen(viewModel: SearchViewModel, onOpenDetail: (type: String, id: String) -> Unit) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-    val genres = listOf("Action", "Comedy", "Drama", "Thriller", "Horror", "Romance", "Sci-Fi", "Animation", "Crime", "Documentary")
-    val tints = listOf(0xFF8C3B2E, 0xFF7A5C12, 0xFF2F4A7D, 0xFF25605A, 0xFF4A2F63, 0xFF7D2F52, 0xFF1F5872, 0xFF4F6B22, 0xFF5B4636, 0xFF3A4252)
+    val downloads by Downloads.items.collectAsStateWithLifecycle()
+    val downloadedMetaIds = remember(downloads) {
+        downloads.filter { it.isCompleted }.map { it.meta.metaId }.toSet()
+    }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val showingBrowse = state.query.trim().length < 2 && state.selectedGenre == null
 
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        TextField(
-            value = state.query,
-            onValueChange = viewModel::onQueryChange,
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            placeholder = { Text("Movies, shows and more") },
-            singleLine = true,
-            shape = CircleShape,
-            colors = TextFieldDefaults.colors(focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent),
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = {
-                if (state.query.isNotEmpty() || state.selectedGenre != null) {
-                    IconButton(viewModel::clearQuery) { Icon(Icons.Rounded.Close, "Clear") }
-                }
-            },
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { viewModel.submitSearch(); keyboard?.hide() })
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(CineColors.ObsidianBg)
+            .statusBarsPadding()
+    ) {
+        ScreenTitle(
+            text = "Search",
+            subtitle = "Explore movies, series & genres"
         )
-        Pills(SearchTypeFilter.entries.map { it.label }, state.typeFilter.ordinal) {
-            viewModel.setFilter(SearchTypeFilter.entries[it])
-        }
-        if (state.isSearching) LinearProgressIndicator(Modifier.fillMaxWidth().padding(16.dp))
 
-        if (state.query.trim().length < 2 && state.selectedGenre == null) {
-            LazyVerticalGrid(
-                GridCells.Fixed(2), contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (state.recentSearches.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Recent", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = CineColors.TextPrimary)
-                            TextButton(viewModel::clearRecentSearches) { Text("Clear") }
+        // Frosted Cinema Search Bar
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(CineColors.SurfaceDark)
+                .border(
+                    width = 1.dp,
+                    color = if (state.query.isNotEmpty() || state.selectedGenre != null) {
+                        CineColors.AccentBright.copy(alpha = 0.65f)
+                    } else {
+                        CineColors.GlassBorder
+                    },
+                    shape = RoundedCornerShape(16.dp)
+                )
+        ) {
+            TextField(
+                value = state.query,
+                onValueChange = viewModel::onQueryChange,
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = {
+                    Text(
+                        "Search movies, shows, actors...",
+                        color = CineColors.TextMuted,
+                        fontSize = 14.sp
+                    )
+                },
+                singleLine = true,
+                colors = TextFieldDefaults.colors(
+                    focusedContainerColor = Color.Transparent,
+                    unfocusedContainerColor = Color.Transparent,
+                    focusedTextColor = CineColors.TextPrimary,
+                    unfocusedTextColor = CineColors.TextPrimary,
+                    cursorColor = CineColors.AccentBright,
+                    focusedIndicatorColor = Color.Transparent,
+                    unfocusedIndicatorColor = Color.Transparent
+                ),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (state.query.isNotEmpty()) CineColors.AccentBright else CineColors.TextSecondary
+                    )
+                },
+                trailingIcon = {
+                    if (state.query.isNotEmpty() || state.selectedGenre != null) {
+                        IconButton(onClick = viewModel::clearQuery) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Clear",
+                                tint = CineColors.TextSecondary
+                            )
                         }
-                        state.recentSearches.take(5).forEach { term ->
-                            Row(Modifier.fillMaxWidth().clickable { viewModel.selectRecentSearch(term) }.padding(vertical = 10.dp)) {
-                                Icon(Icons.Rounded.History, null, Modifier.size(18.dp), CineColors.TextMuted)
-                                Spacer(Modifier.width(10.dp))
-                                Text(term, color = CineColors.TextSecondary)
+                    }
+                },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(
+                    onSearch = {
+                        viewModel.submitSearch()
+                        keyboard?.hide()
+                    }
+                )
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Pills(
+                options = SearchTypeFilter.entries.map { it.label },
+                selected = state.typeFilter.ordinal,
+                modifier = Modifier.weight(1f)
+            ) {
+                viewModel.setFilter(SearchTypeFilter.entries[it])
+            }
+            if (!showingBrowse && !state.isSearching && state.results.isNotEmpty()) {
+                Text(
+                    text = "${state.results.size} found",
+                    color = CineColors.TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(end = 16.dp)
+                )
+            }
+        }
+
+        state.selectedGenre?.let { genre ->
+            Row(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(CircleShape)
+                    .background(CineColors.Accent.copy(alpha = 0.16f))
+                    .border(1.dp, CineColors.AccentBright.copy(alpha = 0.45f), CircleShape)
+                    .clickable(onClick = viewModel::clearQuery)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Genre: $genre",
+                    color = Color.White,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear genre",
+                    tint = CineColors.AccentBright,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+        }
+
+        if (state.isSearching) {
+            LinearProgressIndicator(
+                color = CineColors.AccentBright,
+                trackColor = CineColors.SurfaceElevated,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .height(3.dp)
+                    .clip(CircleShape)
+            )
+        } else {
+            Spacer(Modifier.height(6.dp))
+        }
+
+        if (showingBrowse) {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                if (state.recentSearches.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Column(modifier = Modifier.padding(bottom = 8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Recent Searches",
+                                    color = CineColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = viewModel::clearRecentSearches) {
+                                    Text("Clear", color = CineColors.TextMuted, fontSize = 12.sp)
+                                }
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(state.recentSearches.take(8)) { term ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(CineColors.SurfaceDark)
+                                            .border(1.dp, CineColors.GlassBorder, CircleShape)
+                                            .clickable { viewModel.selectRecentSearch(term) }
+                                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.History,
+                                            contentDescription = null,
+                                            tint = CineColors.TextMuted,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = term,
+                                            color = CineColors.TextSecondary,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Medium
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
                 }
-                itemsIndexed(genres) { i, genre ->
+
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        text = "Browse by Genre",
+                        color = CineColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                    )
+                }
+
+                itemsIndexed(GENRE_CARDS) { _, spec ->
                     Box(
-                        Modifier.height(86.dp).clip(RoundedCornerShape(16.dp)).background(Color(tints[i]))
-                            .clickable { viewModel.browseByGenre(genre) }.padding(14.dp),
-                        contentAlignment = Alignment.BottomStart
-                    ) { Text(genre, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White) }
+                        modifier = Modifier
+                            .height(94.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                Brush.linearGradient(listOf(spec.startColor, spec.endColor))
+                            )
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+                            .clickable { viewModel.browseByGenre(spec.name) }
+                            .padding(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = spec.icon,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.22f),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(44.dp)
+                        )
+                        Text(
+                            text = spec.name,
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier.align(Alignment.BottomStart)
+                        )
+                    }
                 }
             }
         } else if (state.results.isEmpty() && !state.isSearching) {
-            EmptyState(Icons.Rounded.SearchOff, "Nothing found", state.error ?: "Check the spelling or try another title.")
+            EmptyState(
+                icon = Icons.Rounded.SearchOff,
+                title = "No Matches Found",
+                hint = state.error ?: "Try checking the spelling or searching another title."
+            )
         } else {
             LazyVerticalGrid(
-                GridCells.Adaptive(104.dp), contentPadding = PaddingValues(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
+                columns = GridCells.Adaptive(106.dp),
+                contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxSize()
             ) {
                 items(state.results, key = { "${it.type}:${it.id}" }) { item ->
-                    Column(Modifier.clickable { onOpenDetail(item.type, item.id) }) {
-                        Art(item.poster, Modifier.fillMaxWidth().aspectRatio(2f / 3f), 10)
-                        Text(item.name, Modifier.padding(top = 4.dp), fontSize = 12.sp, maxLines = 1,
-                            overflow = TextOverflow.Ellipsis, color = CineColors.TextPrimary)
-                    }
+                    PosterCard(
+                        item = item,
+                        onClick = { onOpenDetail(item.type, item.id) },
+                        modifier = Modifier.fillMaxWidth(),
+                        showTypeBadge = true,
+                        isDownloaded = item.id in downloadedMetaIds
+                    )
                 }
             }
         }

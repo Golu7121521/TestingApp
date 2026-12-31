@@ -2,6 +2,7 @@ package com.cinestream.app.data.runtime
 
 import com.cinestream.app.data.model.AppSettings
 import com.cinestream.app.data.model.InstalledProviderManifest
+import com.cinestream.app.data.model.InstalledStreamAddon
 import com.cinestream.app.data.model.MetaDetail
 import com.cinestream.app.data.model.PreferredAudio
 import com.cinestream.app.data.model.PreferredQuality
@@ -35,7 +36,8 @@ class StreamManager(
         season: Int? = null,
         episode: Int? = null,
         manifests: List<InstalledProviderManifest>,
-        settings: AppSettings
+        settings: AppSettings,
+        streamAddons: List<InstalledStreamAddon> = emptyList()
     ): Flow<StreamDiscoveryUpdate> = channelFlow {
         val pluginMediaType = when (detail.type.lowercase()) {
             "movie" -> "movie"
@@ -56,7 +58,14 @@ class StreamManager(
             }
             .distinctBy { it.second.id }
 
-        if (activeScrapers.isEmpty()) {
+        val activeStreamAddons = streamAddons
+            .filter { addon ->
+                addon.enabled && isAddonTypeSupported(addon, detail.type)
+            }
+            .distinctBy { it.manifestUrl }
+
+        val total = activeScrapers.size + activeStreamAddons.size
+        if (total == 0) {
             send(
                 StreamDiscoveryUpdate(
                     streams = emptyList(),
@@ -79,29 +88,95 @@ class StreamManager(
             totalSeasons = detail.videos.map { it.season }.filter { it > 0 }.maxOrNull()
         )
 
-        val seenUrls = ConcurrentHashMap.newKeySet<String>()
+        val seenKeys = ConcurrentHashMap.newKeySet<String>()
         val collected = mutableListOf<StreamSource>()
         val errors = ConcurrentHashMap<String, String>()
         val completedCount = AtomicInteger(0)
         val activeNames = ConcurrentHashMap.newKeySet<String>()
-        val total = activeScrapers.size
-        val semaphore = Semaphore(4)
+        val scraperSemaphore = Semaphore(4)
 
+        val initialActive = (activeStreamAddons.map { it.name } + activeScrapers.map { it.second.name }).take(4)
         send(
             StreamDiscoveryUpdate(
                 streams = emptyList(),
                 progress = StreamSearchProgress(
                     totalProviders = total,
                     completedProviders = 0,
-                    activeProviderNames = activeScrapers.take(4).map { it.second.name }
+                    activeProviderNames = initialActive
                 )
             )
         )
 
+        fun publishResults(sourceName: String, rawStreams: List<StreamSource>, err: String?) {
+            activeNames.remove(sourceName)
+            val done = completedCount.incrementAndGet()
+            if (!err.isNullOrBlank() && rawStreams.isEmpty()) {
+                errors[sourceName] = err
+            }
+
+            val newValid = rawStreams
+                .filter { stream ->
+                    val dedupKey = if (stream.isTorrent) {
+                        "hash:${stream.infoHash?.lowercase()}|${stream.fileIdx ?: -1}"
+                    } else {
+                        "${stream.url}|${stream.normalizedQuality}"
+                    }
+                    seenKeys.add(dedupKey)
+                }
+                .map { stream ->
+                    stream.copy(
+                        matchScore = scoreStream(
+                            stream = stream,
+                            isMovie = pluginMediaType == "movie",
+                            season = season ?: 1,
+                            episode = episode ?: 1,
+                            settings = settings
+                        )
+                    )
+                }
+
+            synchronized(collected) {
+                collected.addAll(newValid)
+                val sorted = collected.sortedByDescending { it.matchScore }
+                trySend(
+                    StreamDiscoveryUpdate(
+                        streams = sorted,
+                        progress = StreamSearchProgress(
+                            totalProviders = total,
+                            completedProviders = done,
+                            activeProviderNames = activeNames.toList(),
+                            isFinished = done >= total,
+                            providerErrors = errors.toMap()
+                        )
+                    )
+                )
+            }
+        }
+
         coroutineScope {
-            activeScrapers.map { (manifest, scraper) ->
+            val addonJobs = activeStreamAddons.map { addon ->
                 async {
-                    semaphore.withPermit {
+                    activeNames.add(addon.name)
+                    var errMsg: String? = null
+                    val streams = runCatching {
+                        catalogClient.fetchAddonStreams(
+                            addon = addon,
+                            detail = detail,
+                            tmdbId = tmdbId,
+                            season = season,
+                            episode = episode
+                        )
+                    }.getOrElse { err ->
+                        errMsg = err.message ?: "Addon request failed"
+                        emptyList()
+                    }
+                    publishResults(addon.name, streams, errMsg)
+                }
+            }
+
+            val scraperJobs = activeScrapers.map { (manifest, scraper) ->
+                async {
+                    scraperSemaphore.withPermit {
                         activeNames.add(scraper.name)
                         val result = runCatching {
                             val code = pluginRepository.getPluginScript(manifest, scraper)
@@ -119,46 +194,12 @@ class StreamManager(
                                 error = err.message ?: "Failed to load script"
                             )
                         }
-
-                        activeNames.remove(scraper.name)
-                        val done = completedCount.incrementAndGet()
-                        if (!result.error.isNullOrBlank() && result.streams.isEmpty()) {
-                            errors[scraper.name] = result.error
-                        }
-
-                        val newValid = result.streams
-                            .filter { stream -> seenUrls.add("${stream.url}|${stream.normalizedQuality}") }
-                            .map { stream ->
-                                stream.copy(
-                                    matchScore = scoreStream(
-                                        stream = stream,
-                                        isMovie = pluginMediaType == "movie",
-                                        season = season ?: 1,
-                                        episode = episode ?: 1,
-                                        settings = settings
-                                    )
-                                )
-                            }
-
-                        synchronized(collected) {
-                            collected.addAll(newValid)
-                            val sorted = collected.sortedByDescending { it.matchScore }
-                            trySend(
-                                StreamDiscoveryUpdate(
-                                    streams = sorted,
-                                    progress = StreamSearchProgress(
-                                        totalProviders = total,
-                                        completedProviders = done,
-                                        activeProviderNames = activeNames.toList(),
-                                        isFinished = done >= total,
-                                        providerErrors = errors.toMap()
-                                    )
-                                )
-                            )
-                        }
+                        publishResults(scraper.name, result.streams, result.error)
                     }
                 }
-            }.awaitAll()
+            }
+
+            (addonJobs + scraperJobs).awaitAll()
         }
 
         val finalSorted = synchronized(collected) {
@@ -188,6 +229,16 @@ class StreamManager(
         }
     }
 
+    private fun isAddonTypeSupported(addon: InstalledStreamAddon, metaType: String): Boolean {
+        if (addon.types.isEmpty()) return true
+        val lower = addon.types.map { it.lowercase() }
+        return when (metaType.lowercase()) {
+            "movie" -> "movie" in lower
+            "anime" -> "anime" in lower || "series" in lower || "tv" in lower
+            else -> "series" in lower || "tv" in lower
+        }
+    }
+
     fun scoreStream(
         stream: StreamSource,
         isMovie: Boolean,
@@ -196,7 +247,7 @@ class StreamManager(
         settings: AppSettings
     ): Double {
         var score = 0.0
-        val titleUpper = "${stream.title} ${stream.name}".uppercase()
+        val titleUpper = "${stream.title} ${stream.name} ${stream.description}".uppercase()
 
         // Quality scoring + user quality preference
         score += when (stream.normalizedQuality) {
@@ -218,7 +269,7 @@ class StreamManager(
         // Audio language preference boost
         val prefAudioTag = settings.preferredAudio.tag
         if (prefAudioTag.isNotBlank()) {
-            val langBlob = "${stream.language} ${stream.name} ${stream.title}".lowercase()
+            val langBlob = "${stream.language} ${stream.name} ${stream.title} ${stream.description}".lowercase()
             if (prefAudioTag in langBlob || settings.preferredAudio.label.lowercase() in langBlob) {
                 score += 20.0
             }
@@ -236,6 +287,19 @@ class StreamManager(
             } else if (Regex("""S\d{2}E\d{2}""").containsMatchIn(titleUpper)) {
                 score -= 35.0
             }
+        }
+
+        // Instant HTTP/HLS streams start immediately without P2P peer discovery delay
+        if (!stream.isTorrent) {
+            score += 10.0
+        } else {
+            score -= 2.0
+        }
+
+        // Slightly deprioritize massive >20 GB remuxes for smoother mobile playback
+        val sizeBytes = stream.fileSizeBytes ?: 0L
+        if (sizeBytes > 20L * 1024L * 1024L * 1024L) {
+            score -= 4.0
         }
 
         // Format stability preference (HLS adaptive & MP4 rank cleanly)

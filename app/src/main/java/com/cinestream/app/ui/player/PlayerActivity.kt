@@ -19,76 +19,27 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.AspectRatio
-import androidx.compose.material.icons.rounded.Audiotrack
-import androidx.compose.material.icons.rounded.BrightnessHigh
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ClosedCaption
-import androidx.compose.material.icons.rounded.Forward10
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PictureInPictureAlt
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.ScreenRotation
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Speed
-import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -100,7 +51,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -118,15 +69,16 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.cinestream.app.CineStreamApp
+import com.cinestream.app.data.download.Downloads
 import com.cinestream.app.data.model.ResizePreference
 import com.cinestream.app.data.model.StreamSource
 import com.cinestream.app.data.model.VideoEpisode
 import com.cinestream.app.data.model.WatchHistoryItem
 import com.cinestream.app.data.network.NetworkClient
+import com.cinestream.app.data.torrent.TorrentStreamEngine
 import com.cinestream.app.ui.theme.CineColors
 import com.cinestream.app.ui.theme.CineStreamTheme
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -210,6 +162,7 @@ class PlayerActivity : ComponentActivity() {
     override fun onDestroy() {
         super.onDestroy()
         if (isFinishing) {
+            TorrentStreamEngine.stopStreaming()
             PlayerLaunchStore.remove(payloadId)
         }
     }
@@ -251,8 +204,11 @@ private fun PlayerScreen(
     val settings = app.container.storage.settings.value
 
     var payload by remember { mutableStateOf(initialPayload) }
-    var currentStreamIndex by remember { mutableIntStateOf(initialPayload.initialStreamIndex.coerceIn(0, (initialPayload.streams.size - 1).coerceAtLeast(0))) }
+    var currentStreamIndex by remember {
+        mutableIntStateOf(initialPayload.initialStreamIndex.coerceIn(0, (initialPayload.streams.size - 1).coerceAtLeast(0)))
+    }
     val currentStream = payload.streams.getOrNull(currentStreamIndex)
+    val torrentState by TorrentStreamEngine.playbackState.collectAsStateWithLifecycle()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var isLocked by remember { mutableStateOf(false) }
@@ -277,26 +233,27 @@ private fun PlayerScreen(
         )
     }
 
-    // Dialog states
+    // Side drawer panel states
     var showSpeedDialog by remember { mutableStateOf(false) }
     var showSourceDialog by remember { mutableStateOf(false) }
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
+    var showEpisodesDialog by remember { mutableStateOf(false) }
 
-    // Track lists updated from ExoPlayer
     var currentTracks by remember { mutableStateOf(Tracks.EMPTY) }
 
     // Gesture feedback HUDs
-    var seekBadgeText by remember { mutableStateOf<String?>(null) }
+    var seekBadgeState by remember { mutableStateOf<Pair<String, Boolean>?>(null) }
     var hudLabel by remember { mutableStateOf<String?>(null) }
     var hudProgress by remember { mutableFloatStateOf(0f) }
     var hudIsBrightness by remember { mutableStateOf(true) }
     var dragSeekDeltaText by remember { mutableStateOf<String?>(null) }
 
-    // Next episode countdown
-    var isLoadingNextEpisode by remember { mutableStateOf(false) }
+    // Episode switching / auto-play
+    var isLoadingEpisode by remember { mutableStateOf(false) }
     var nextEpisodeCountdown by remember { mutableStateOf<Int?>(null) }
+    var loadedTorrentUrl by remember { mutableStateOf<String?>(null) }
 
     val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     var currentBrightness by remember {
@@ -313,7 +270,7 @@ private fun PlayerScreen(
             AspectRatioFrameLayout.RESIZE_MODE_FIT to "Fit",
             AspectRatioFrameLayout.RESIZE_MODE_FILL to "Fill",
             AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom",
-            AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH to "Width Fit"
+            AspectRatioFrameLayout.RESIZE_MODE_FIXED_WIDTH to "Width"
         )
     }
 
@@ -361,16 +318,14 @@ private fun PlayerScreen(
         playbackError = null
         isBuffering = true
 
-        val headers = buildMap {
-            put("User-Agent", NetworkClient.CHROME_USER_AGENT)
-            putAll(stream.headers)
-        }
+        val hasUa = stream.headers.keys.any { it.equals("User-Agent", ignoreCase = true) }
+        val headers = if (hasUa) stream.headers else mapOf("User-Agent" to NetworkClient.CHROME_USER_AGENT) + stream.headers
         val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
             .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val offline = payload.offline
         val mediaSourceFactory = DefaultMediaSourceFactory(
-            if (offline != null) com.cinestream.app.data.download.Downloads.playbackFactory(stream.headers)
+            if (offline != null) Downloads.playbackFactory(stream.headers)
             else dataSourceFactory
         )
 
@@ -394,7 +349,6 @@ private fun PlayerScreen(
             else -> null
         }
 
-        // The stored request carries the downloaded stream keys.
         val mediaItemBuilder = (offline?.toMediaItem()?.buildUpon()
             ?: MediaItem.Builder().setUri(Uri.parse(stream.url)))
             .setSubtitleConfigurations(subtitleConfigs)
@@ -418,71 +372,106 @@ private fun PlayerScreen(
             .firstOrNull { it.episodeNumber > curEp }
     }
 
-    fun playNextEpisode() {
-        val nextEp = findNextEpisode() ?: return
+    fun switchToEpisode(ep: VideoEpisode) {
         nextEpisodeCountdown = null
-        isLoadingNextEpisode = true
+        showEpisodesDialog = false
+        val offlineEntry = Downloads.findCompleted(payload.detail.id, ep.season, ep.episodeNumber)
+        if (offlineEntry != null) {
+            val savedPos = app.container.storage.watchHistory.value
+                .firstOrNull { it.key == offlineEntry.meta.key && !it.isCompleted }
+                ?.positionMs ?: 0L
+            payload = payload.copy(
+                streams = listOf(offlineEntry.meta.stream),
+                initialStreamIndex = 0,
+                season = ep.season,
+                episode = ep.episodeNumber,
+                episodeTitle = ep.displayTitle,
+                startPositionMs = savedPos,
+                offline = offlineEntry.request
+            )
+            currentStreamIndex = 0
+            currentPositionMs = savedPos
+            return
+        }
+
+        isLoadingEpisode = true
         scope.launch {
             val manifests = app.container.storage.providerManifests.value
             var foundStreams = emptyList<StreamSource>()
             app.container.streamManager.discoverStreams(
                 detail = payload.detail,
-                season = nextEp.season,
-                episode = nextEp.episodeNumber,
+                season = ep.season,
+                episode = ep.episodeNumber,
                 manifests = manifests,
-                settings = app.container.storage.settings.value
+                settings = app.container.storage.settings.value,
+                streamAddons = app.container.storage.streamAddons.value
             ).collect { update ->
                 foundStreams = update.streams
             }
-            isLoadingNextEpisode = false
+            isLoadingEpisode = false
             if (foundStreams.isNotEmpty()) {
+                val histKey = "${payload.detail.id}:${ep.season}:${ep.episodeNumber}"
+                val savedPos = app.container.storage.watchHistory.value
+                    .firstOrNull { it.key == histKey && !it.isCompleted }
+                    ?.positionMs ?: 0L
                 payload = payload.copy(
                     streams = foundStreams,
                     initialStreamIndex = 0,
-                    season = nextEp.season,
-                    episode = nextEp.episodeNumber,
-                    episodeTitle = nextEp.displayTitle,
-                    startPositionMs = 0L
+                    season = ep.season,
+                    episode = ep.episodeNumber,
+                    episodeTitle = ep.displayTitle,
+                    startPositionMs = savedPos,
+                    offline = null
                 )
                 currentStreamIndex = 0
-                currentPositionMs = 0L
-                loadStreamIntoPlayer(foundStreams[0], 0L)
+                currentPositionMs = savedPos
             } else {
-                playbackError = "No streams found for S${nextEp.season}E${nextEp.episodeNumber}."
+                playbackError = "No streams found for S${ep.season}E${ep.episodeNumber}."
             }
         }
     }
 
-    fun playPreviousEpisode(prev: VideoEpisode) {
-        isLoadingNextEpisode = true
-        scope.launch {
-            var streams = emptyList<StreamSource>()
-            app.container.streamManager.discoverStreams(
-                payload.detail, prev.season, prev.episodeNumber,
-                app.container.storage.providerManifests.value,
-                app.container.storage.settings.value
-            ).collect { streams = it.streams }
-            isLoadingNextEpisode = false
-            if (streams.isNotEmpty()) {
-                payload = payload.copy(
-                    streams = streams, season = prev.season, episode = prev.episodeNumber,
-                    episodeTitle = prev.displayTitle, startPositionMs = 0L
-                )
-                currentStreamIndex = 0
-                currentPositionMs = 0L
-                loadStreamIntoPlayer(streams[0], 0L)
+    LaunchedEffect(currentStreamIndex, payload.season, payload.episode, payload.offline) {
+        loadedTorrentUrl = null
+        val stream = currentStream ?: return@LaunchedEffect
+        val startAt = if (currentPositionMs > 5000L && payload.startPositionMs == 0L) {
+            currentPositionMs
+        } else {
+            payload.startPositionMs
+        }
+        if (stream.isTorrent && payload.offline == null) {
+            playbackError = null
+            isBuffering = true
+            exoPlayer.stop()
+            val magnet = stream.magnetUri
+            if (magnet.isNullOrBlank()) {
+                playbackError = "Invalid torrent stream magnet metadata."
+            } else {
+                TorrentStreamEngine.startStreaming(context, magnet, stream.fileIdx)
             }
+        } else {
+            TorrentStreamEngine.stopStreaming()
+            loadStreamIntoPlayer(stream, startAt)
         }
     }
 
-    LaunchedEffect(currentStreamIndex, payload.season, payload.episode) {
-        currentStream?.let { stream ->
+    LaunchedEffect(torrentState.localStreamUrl, torrentState.errorMessage, currentStream) {
+        val stream = currentStream ?: return@LaunchedEffect
+        if (!stream.isTorrent || payload.offline != null) return@LaunchedEffect
+        torrentState.errorMessage?.let { err ->
+            isBuffering = false
+            playbackError = err
+            return@LaunchedEffect
+        }
+        val localUrl = torrentState.localStreamUrl
+        if (!localUrl.isNullOrBlank() && localUrl != loadedTorrentUrl) {
+            loadedTorrentUrl = localUrl
             val startAt = if (currentPositionMs > 5000L && payload.startPositionMs == 0L) {
                 currentPositionMs
             } else {
                 payload.startPositionMs
             }
-            loadStreamIntoPlayer(stream, startAt)
+            loadStreamIntoPlayer(stream.copy(url = localUrl, type = "mp4"), startAt)
         }
     }
 
@@ -522,10 +511,10 @@ private fun PlayerScreen(
             persistProgress(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
             exoPlayer.removeListener(listener)
             exoPlayer.release()
+            TorrentStreamEngine.stopStreaming()
         }
     }
 
-    // Periodic position + history save ticker
     LaunchedEffect(exoPlayer) {
         var tick = 0
         while (true) {
@@ -542,33 +531,31 @@ private fun PlayerScreen(
         }
     }
 
-    // Auto-hide controls after 4 seconds of playback
+    // Auto-hide controls after 4s (or 2.5s when locked)
     LaunchedEffect(controlsVisible, isPlaying, isLocked) {
-        if (controlsVisible && isPlaying && !isLocked) {
-            delay(4000)
+        if (controlsVisible && (isPlaying || isLocked)) {
+            delay(if (isLocked) 2500 else 4000)
             controlsVisible = false
         }
     }
 
-    // Auto-hide gesture HUDs
-    LaunchedEffect(seekBadgeText) {
-        if (seekBadgeText != null) {
-            delay(750)
-            seekBadgeText = null
+    LaunchedEffect(seekBadgeState) {
+        if (seekBadgeState != null) {
+            delay(650)
+            seekBadgeState = null
         }
     }
     LaunchedEffect(hudLabel) {
         if (hudLabel != null) {
-            delay(1100)
+            delay(1000)
             hudLabel = null
         }
     }
 
-    // Next episode countdown timer
     LaunchedEffect(nextEpisodeCountdown) {
         val cur = nextEpisodeCountdown ?: return@LaunchedEffect
         if (cur <= 0) {
-            playNextEpisode()
+            findNextEpisode()?.let(::switchToEpisode)
         } else {
             delay(1000)
             nextEpisodeCountdown = cur - 1
@@ -594,7 +581,7 @@ private fun PlayerScreen(
             modifier = Modifier.fillMaxSize()
         )
 
-        // Touch Gesture Layer (Single Tap, Double Tap Left/Right, Vertical Brightness/Volume Drag, Horizontal Scrub)
+        // Touch Gesture Layer
         if (!isInPipMode) {
             var accumulatedDragX by remember { mutableFloatStateOf(0f) }
             var accumulatedDragY by remember { mutableFloatStateOf(0f) }
@@ -606,9 +593,7 @@ private fun PlayerScreen(
                     .fillMaxSize()
                     .pointerInput(isLocked, settings.seekIntervalSeconds, durationMs) {
                         detectTapGestures(
-                            onTap = {
-                                controlsVisible = !controlsVisible
-                            },
+                            onTap = { controlsVisible = !controlsVisible },
                             onDoubleTap = { offset ->
                                 if (isLocked) return@detectTapGestures
                                 val stepMs = settings.seekIntervalSeconds * 1000L
@@ -616,14 +601,14 @@ private fun PlayerScreen(
                                     val next = (exoPlayer.currentPosition - stepMs).coerceAtLeast(0L)
                                     exoPlayer.seekTo(next)
                                     currentPositionMs = next
-                                    seekBadgeText = "-${settings.seekIntervalSeconds}s"
+                                    seekBadgeState = "-${settings.seekIntervalSeconds}s" to false
                                 } else {
                                     val maxDur = exoPlayer.duration.coerceAtLeast(0L)
                                     val next = if (maxDur > 0L) (exoPlayer.currentPosition + stepMs).coerceAtMost(maxDur)
                                     else exoPlayer.currentPosition + stepMs
                                     exoPlayer.seekTo(next)
                                     currentPositionMs = next
-                                    seekBadgeText = "+${settings.seekIntervalSeconds}s"
+                                    seekBadgeState = "+${settings.seekIntervalSeconds}s" to true
                                 }
                             }
                         )
@@ -668,7 +653,6 @@ private fun PlayerScreen(
 
                                 when (dragMode) {
                                     1 -> {
-                                        // Brightness on left side
                                         val delta = -dragAmount.y / (size.height * 0.7f)
                                         currentBrightness = (currentBrightness + delta).coerceIn(0.02f, 1f)
                                         activity?.window?.let { win ->
@@ -678,10 +662,9 @@ private fun PlayerScreen(
                                         }
                                         hudIsBrightness = true
                                         hudProgress = currentBrightness
-                                        hudLabel = "Brightness ${(currentBrightness * 100).toInt()}%"
+                                        hudLabel = "${(currentBrightness * 100).toInt()}%"
                                     }
                                     2 -> {
-                                        // Volume on right side
                                         val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                                         val curVol = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
                                         val step = (-dragAmount.y / (size.height * 0.05f)).toInt()
@@ -692,7 +675,7 @@ private fun PlayerScreen(
                                         val updatedFrac = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol.toFloat()
                                         hudIsBrightness = false
                                         hudProgress = updatedFrac
-                                        hudLabel = "Volume ${(updatedFrac * 100).toInt()}%"
+                                        hudLabel = "${(updatedFrac * 100).toInt()}%"
                                     }
                                     3 -> {
                                         if (durationMs > 0L) {
@@ -700,7 +683,7 @@ private fun PlayerScreen(
                                             val target = (dragStartPosMs + deltaMs).coerceIn(0L, durationMs)
                                             scrubPreviewMs = target
                                             val sign = if (deltaMs >= 0) "+" else "-"
-                                            dragSeekDeltaText = "${formatTime(target)} ($sign${formatTime(abs(deltaMs))})"
+                                            dragSeekDeltaText = "${formatTime(target)}  ($sign${formatTime(abs(deltaMs))})"
                                         }
                                     }
                                 }
@@ -710,86 +693,59 @@ private fun PlayerScreen(
             )
         }
 
-        // Buffering Spinner
-        if (isBuffering && playbackError == null && !isInPipMode && (!controlsVisible || isLocked)) {
-            CircularProgressIndicator(
-                color = CineColors.Accent,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
-        // Double-tap seek feedback pill
-        seekBadgeText?.let { txt ->
+        if (currentStream?.isTorrent == true && torrentState.isPreparing && playbackError == null && !isInPipMode) {
             Surface(
-                color = Color.Black.copy(alpha = 0.72f),
-                shape = RoundedCornerShape(24.dp),
-                modifier = Modifier.align(Alignment.Center)
-            ) {
-                Text(
-                    text = txt,
-                    color = Color.White,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
-            }
-        }
-
-        // Horizontal scrub preview HUD
-        dragSeekDeltaText?.let { txt ->
-            Surface(
-                color = Color.Black.copy(alpha = 0.78f),
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.align(Alignment.Center)
-            ) {
-                Text(
-                    text = txt,
-                    color = Color.White,
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
-                )
-            }
-        }
-
-        // Brightness / Volume HUD
-        hudLabel?.let { label ->
-            Surface(
-                color = Color.Black.copy(alpha = 0.76f),
-                shape = RoundedCornerShape(14.dp),
+                color = CineColors.SurfaceDark.copy(alpha = 0.92f),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 64.dp)
+                    .align(Alignment.Center)
+                    .padding(24.dp)
+                    .border(1.dp, CineColors.GlassBorder, RoundedCornerShape(16.dp))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    Icon(
-                        imageVector = if (hudIsBrightness) Icons.Rounded.BrightnessHigh else Icons.AutoMirrored.Rounded.VolumeUp,
-                        contentDescription = null,
-                        tint = CineColors.SkyAccent,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Column(modifier = Modifier.width(130.dp)) {
-                        Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Spacer(Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { hudProgress },
-                            color = CineColors.SkyAccent,
-                            trackColor = Color.White.copy(alpha = 0.25f),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(4.dp)
-                                .clip(RoundedCornerShape(4.dp))
+                    CircularProgressIndicator(color = CineColors.AccentBright, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Preparing P2P Stream",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = torrentState.statusText.ifBlank { "Connecting to torrent peers..." },
+                            color = CineColors.TextSecondary,
+                            fontSize = 12.sp
                         )
                     }
                 }
             }
+        } else if (isBuffering && playbackError == null && !isInPipMode && (!controlsVisible || isLocked)) {
+            CircularProgressIndicator(
+                color = CineColors.AccentBright,
+                modifier = Modifier.align(Alignment.Center)
+            )
         }
 
-        // Controls Overlay
+        seekBadgeState?.let { (txt, forward) ->
+            DoubleTapRippleHud(secondsText = txt, isForward = forward)
+        }
+
+        dragSeekDeltaText?.let { txt ->
+            HorizontalSeekHud(text = txt)
+        }
+
+        hudLabel?.let { label ->
+            VerticalGestureMeterHud(
+                isBrightness = hudIsBrightness,
+                progress = hudProgress,
+                label = label
+            )
+        }
+
         if (!isInPipMode) {
             AnimatedVisibility(
                 visible = controlsVisible,
@@ -810,15 +766,22 @@ private fun PlayerScreen(
                 if (isLocked) {
                     LockedOverlay(onUnlock = { isLocked = false })
                 } else {
-                    val episodeTag = if (payload.season != null && payload.episode != null)
-                        "Season ${payload.season}, episode ${payload.episode}" else null
+                    val episodeBadge = if (payload.season != null && payload.episode != null) {
+                        "S${payload.season.toString().padStart(2, '0')} · E${payload.episode.toString().padStart(2, '0')}"
+                    } else null
+                    val qualityBadge = currentStream?.let { "${it.normalizedQuality} · ${it.displayFormat}" }
+                    val subtitleLine = listOfNotNull(
+                        payload.episodeTitle?.takeIf { it.isNotBlank() },
+                        currentStream?.providerName?.takeIf { it.isNotBlank() },
+                        torrentState.statusText.takeIf { currentStream?.isTorrent == true && it.isNotBlank() }
+                    ).joinToString(" • ")
+
                     PlayerControls(
                         title = payload.detail.name,
-                        subtitle = listOfNotNull(
-                            episodeTag,
-                            payload.episodeTitle?.takeIf { it.isNotBlank() },
-                            currentStream?.let { "${it.providerName} ${it.normalizedQuality}" }
-                        ).joinToString(", "),
+                        episodeBadge = episodeBadge,
+                        subtitle = subtitleLine,
+                        qualityBadge = qualityBadge,
+                        isOffline = payload.offline != null,
                         isPlaying = isPlaying,
                         showSpinner = isBuffering,
                         positionMs = if (isScrubbing) scrubPreviewMs else currentPositionMs,
@@ -829,6 +792,7 @@ private fun PlayerScreen(
                         resizeLabel = resizeModes[resizeModeIndex].second,
                         hasPrevious = prevEpisode != null,
                         hasNext = findNextEpisode() != null,
+                        hasEpisodes = payload.episodesInSeason.isNotEmpty(),
                         canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
                         onClose = onClose,
                         onPlayPause = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
@@ -839,8 +803,9 @@ private fun PlayerScreen(
                             currentPositionMs = scrubPreviewMs
                             isScrubbing = false
                         },
-                        onPrevious = { prevEpisode?.let { playPreviousEpisode(it) } },
-                        onNext = ::playNextEpisode,
+                        onPrevious = { prevEpisode?.let(::switchToEpisode) },
+                        onNext = { findNextEpisode()?.let(::switchToEpisode) },
+                        onEpisodes = { showEpisodesDialog = true },
                         onSpeed = { showSpeedDialog = true },
                         onQuality = { showQualityDialog = true },
                         onAudio = { showAudioDialog = true },
@@ -848,7 +813,7 @@ private fun PlayerScreen(
                         onResize = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
                         onRotate = onToggleOrientation,
                         onSources = { showSourceDialog = true },
-                        onLock = { isLocked = true },
+                        onLock = { isLocked = true; controlsVisible = true },
                         onPip = onEnterPip
                     )
                 }
@@ -860,19 +825,27 @@ private fun PlayerScreen(
             val nextEp = findNextEpisode()
             if (nextEp != null) {
                 Surface(
-                    color = CineColors.SurfaceDark.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(16.dp),
+                    color = CineColors.SurfaceDark.copy(alpha = 0.95f),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .padding(24.dp)
+                        .safeDrawingPadding()
+                        .padding(20.dp)
+                        .border(1.dp, CineColors.GlassBorder, RoundedCornerShape(18.dp))
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
-                        Text("Up Next in ${sec}s", color = CineColors.SkyAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "S${nextEp.season.toString().padStart(2, '0')}E${nextEp.episodeNumber.toString().padStart(2, '0')} • ${nextEp.displayTitle}",
+                            text = "Up Next in ${sec}s",
+                            color = CineColors.SkyAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = "S${nextEp.season.toString().padStart(2, '0')}E${nextEp.episodeNumber.toString().padStart(2, '0')} • ${nextEp.displayTitle}",
                             color = Color.White,
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Bold
                         )
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -880,10 +853,11 @@ private fun PlayerScreen(
                                 Text("Cancel", color = CineColors.TextSecondary)
                             }
                             Button(
-                                onClick = ::playNextEpisode,
-                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
+                                onClick = { switchToEpisode(nextEp) },
+                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent),
+                                shape = RoundedCornerShape(10.dp)
                             ) {
-                                Text("Play Now")
+                                Text("Play Now", fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -891,31 +865,33 @@ private fun PlayerScreen(
             }
         }
 
-        if (isLoadingNextEpisode) {
+        if (isLoadingEpisode) {
             Surface(
-                color = Color.Black.copy(alpha = 0.8f),
+                color = CineColors.GlassBg,
                 shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .border(1.dp, CineColors.GlassBorder, RoundedCornerShape(14.dp))
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    CircularProgressIndicator(color = CineColors.Accent, modifier = Modifier.size(22.dp))
+                    CircularProgressIndicator(color = CineColors.AccentBright, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text("Finding streams for next episode...", color = Color.White, fontSize = 14.sp)
+                    Text("Loading episode...", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 }
             }
         }
 
-        // Error Recovery Banner
         playbackError?.let { err ->
             Surface(
                 color = CineColors.SurfaceDark.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp)
+                    .border(1.dp, CineColors.CoralAccent.copy(alpha = 0.4f), RoundedCornerShape(18.dp))
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -926,21 +902,31 @@ private fun PlayerScreen(
                     Text(err, color = CineColors.TextSecondary, fontSize = 13.sp)
                     Spacer(Modifier.height(14.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        TextButton(onClick = { showSourceDialog = true }) {
-                            Text("Switch Source", color = CineColors.SkyAccent)
+                        if (payload.offline == null && payload.streams.size > 1) {
+                            TextButton(onClick = { showSourceDialog = true }) {
+                                Text("Switch Source", color = CineColors.SkyAccent)
+                            }
                         }
-                        if (currentStreamIndex + 1 < payload.streams.size) {
+                        if (currentStreamIndex + 1 < payload.streams.size && payload.offline == null) {
                             Button(
-                                onClick = {
-                                    currentStreamIndex += 1
-                                },
+                                onClick = { currentStreamIndex += 1 },
                                 colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
                             ) {
                                 Text("Try Next Stream")
                             }
                         } else {
                             Button(
-                                onClick = { currentStream?.let { loadStreamIntoPlayer(it, currentPositionMs) } },
+                                onClick = {
+                                    currentStream?.let { st ->
+                                        if (st.isTorrent && !st.magnetUri.isNullOrBlank()) {
+                                            playbackError = null
+                                            isBuffering = true
+                                            TorrentStreamEngine.startStreaming(context, st.magnetUri!!, st.fileIdx)
+                                        } else {
+                                            loadStreamIntoPlayer(st, currentPositionMs)
+                                        }
+                                    }
+                                },
                                 colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
                             ) {
                                 Text("Retry")
@@ -952,31 +938,25 @@ private fun PlayerScreen(
         }
     }
 
-    // DIALOGS
+    // SIDE PANELS
     if (showSpeedDialog) {
         PlayerPanel(
             onDismissRequest = { showSpeedDialog = false },
             containerColor = CineColors.SurfaceDark,
-            title = { Text("Playback Speed", color = Color.White) },
+            title = { Text("Playback Speed", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
             text = {
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f).forEach { spd ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    playbackSpeed = spd
-                                    exoPlayer.playbackParameters = PlaybackParameters(spd)
-                                    showSpeedDialog = false
-                                }
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("${spd}x", color = Color.White, fontSize = 15.sp)
-                            if (playbackSpeed == spd) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
+                        val active = playbackSpeed == spd
+                        PanelOptionRow(
+                            title = if (spd == 1.0f) "1.0x (Normal)" else "${spd}x",
+                            selected = active,
+                            onClick = {
+                                playbackSpeed = spd
+                                exoPlayer.playbackParameters = PlaybackParameters(spd)
+                                showSpeedDialog = false
                             }
-                        }
+                        )
                     }
                 }
             },
@@ -990,34 +970,41 @@ private fun PlayerScreen(
         PlayerPanel(
             onDismissRequest = { showSourceDialog = false },
             containerColor = CineColors.SurfaceDark,
-            title = { Text("Switch Stream Source", color = Color.White) },
+            title = { Text("Stream Sources", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
             text = {
-                LazyColumn(modifier = Modifier.height(300.dp)) {
-                    itemsIndexed(payload.streams) { idx, st ->
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    payload.streams.forEachIndexed { idx, st ->
+                        val active = idx == currentStreamIndex && payload.offline == null
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) CineColors.Accent.copy(alpha = 0.16f) else CineColors.SurfaceElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (active) CineColors.AccentBright.copy(alpha = 0.6f) else CineColors.GlassBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
                                 .clickable {
                                     val keepPos = exoPlayer.currentPosition
                                     currentPositionMs = keepPos
-                                    payload = payload.copy(startPositionMs = keepPos)
+                                    payload = payload.copy(startPositionMs = keepPos, offline = null)
                                     currentStreamIndex = idx
                                     showSourceDialog = false
                                 }
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                                .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(st.name, color = Color.White, fontSize = 13.sp, maxLines = 2)
+                                Text(st.name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
                                 Text(
                                     "${st.normalizedQuality} • ${st.displayFormat}",
                                     color = CineColors.SkyAccent,
                                     fontSize = 11.sp
                                 )
                             }
-                            if (idx == currentStreamIndex) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
+                            if (active) {
+                                Icon(Icons.Rounded.Check, null, tint = CineColors.AccentBright)
                             }
                         }
                     }
@@ -1025,6 +1012,73 @@ private fun PlayerScreen(
             },
             confirmButton = {
                 TextButton(onClick = { showSourceDialog = false }) { Text("Close") }
+            }
+        )
+    }
+
+    if (showEpisodesDialog) {
+        PlayerPanel(
+            onDismissRequest = { showEpisodesDialog = false },
+            containerColor = CineColors.SurfaceDark,
+            title = {
+                Text(
+                    text = payload.season?.let { "Season $it Episodes" } ?: "Episodes",
+                    color = Color.White,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    payload.episodesInSeason.forEach { ep ->
+                        val isCurrent = ep.season == payload.season && ep.episodeNumber == payload.episode
+                        val isOffline = Downloads.findCompleted(payload.detail.id, ep.season, ep.episodeNumber) != null
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isCurrent) CineColors.Accent.copy(alpha = 0.16f) else CineColors.SurfaceElevated)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (isCurrent) CineColors.AccentBright.copy(alpha = 0.6f) else CineColors.GlassBorder,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    if (!isCurrent) switchToEpisode(ep) else showEpisodesDialog = false
+                                }
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "E${ep.episodeNumber.toString().padStart(2, '0')}",
+                                color = if (isCurrent) CineColors.AccentBright else CineColors.SkyAccent,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(
+                                text = ep.displayTitle,
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (isOffline) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.Rounded.DownloadDone, "Offline", tint = CineColors.EmeraldBadge, modifier = Modifier.size(16.dp))
+                            }
+                            if (isCurrent) {
+                                Spacer(Modifier.width(6.dp))
+                                Icon(Icons.Rounded.PlayArrow, "Playing", tint = CineColors.AccentBright, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showEpisodesDialog = false }) { Text("Close") }
             }
         )
     }
@@ -1106,6 +1160,40 @@ private fun PlayerScreen(
 }
 
 @Composable
+private fun PanelOptionRow(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) CineColors.Accent.copy(alpha = 0.16f) else CineColors.SurfaceElevated)
+            .border(
+                width = 1.dp,
+                color = if (selected) CineColors.AccentBright.copy(alpha = 0.6f) else CineColors.GlassBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            color = Color.White,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) {
+            Icon(Icons.Rounded.Check, null, tint = CineColors.AccentBright, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
 private fun TrackSelectionDialog(
     title: String,
     includeOffOrAutoLabel: String?,
@@ -1118,41 +1206,29 @@ private fun TrackSelectionDialog(
     PlayerPanel(
         onDismissRequest = onDismiss,
         containerColor = CineColors.SurfaceDark,
-        title = { Text(title, color = Color.White) },
+        title = { Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold) },
         text = {
             if (options.isEmpty() && includeOffOrAutoLabel == null) {
-                Text("No alternate tracks available for this stream.", color = CineColors.TextSecondary, fontSize = 13.sp)
+                Text(
+                    text = "No alternate tracks available for this stream.",
+                    color = CineColors.TextSecondary,
+                    fontSize = 13.sp
+                )
             } else {
-                LazyColumn(modifier = Modifier.height(260.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (includeOffOrAutoLabel != null) {
-                        item {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable(onClick = onSelectOffOrAuto)
-                                    .padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(includeOffOrAutoLabel, color = Color.White, fontSize = 14.sp)
-                                if (isOffOrAutoSelected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
-                                }
-                            }
-                        }
+                        PanelOptionRow(
+                            title = includeOffOrAutoLabel,
+                            selected = isOffOrAutoSelected,
+                            onClick = onSelectOffOrAuto
+                        )
                     }
-                    itemsIndexed(options) { _, opt ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectTrack(opt) }
-                                .padding(vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(opt.label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                            if (opt.selected && !isOffOrAutoSelected) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
-                            }
-                        }
+                    options.forEach { opt ->
+                        PanelOptionRow(
+                            title = opt.label,
+                            selected = opt.selected && !isOffOrAutoSelected,
+                            onClick = { onSelectTrack(opt) }
+                        )
                     }
                 }
             }

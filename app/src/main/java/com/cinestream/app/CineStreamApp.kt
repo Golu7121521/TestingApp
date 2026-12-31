@@ -37,17 +37,17 @@ class AppContainer(application: Application) {
 
     fun bootstrapDefaults() {
         initScope.launch {
-            // Sync official Cinemeta catalog metadata in background if needed
+            // Sync Nuvio Catalog Addon metadata in background if needed
             val currentCatalogs = storage.catalogAddons.value
-            val cinemeta = currentCatalogs.firstOrNull {
+            val nuvioCatalog = currentCatalogs.firstOrNull {
                 it.manifestUrl == DefaultAddons.OFFICIAL_CATALOG_MANIFEST
             }
-            if (cinemeta != null && cinemeta.catalogs.size <= 4) {
+            if (nuvioCatalog != null && nuvioCatalog.catalogs.size <= 8) {
                 runCatching {
                     val refreshed = catalogClient.fetchAddonManifest(
                         DefaultAddons.OFFICIAL_CATALOG_MANIFEST,
                         isOfficialDefault = true
-                    ).copy(enabled = cinemeta.enabled)
+                    ).copy(enabled = nuvioCatalog.enabled)
                     storage.updateCatalogAddons { list ->
                         list.map { if (it.manifestUrl == refreshed.manifestUrl) refreshed else it }
                     }

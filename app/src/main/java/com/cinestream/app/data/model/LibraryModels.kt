@@ -84,7 +84,12 @@ data class AppSettings(
 )
 
 object DefaultAddons {
-    const val OFFICIAL_CATALOG_MANIFEST = "https://v3-cinemeta.strem.io/manifest.json"
+    const val OFFICIAL_CATALOG_MANIFEST = "https://catalog.nuvio.tv/manifest.json"
+    const val CINEMETA_FALLBACK_MANIFEST = "https://v3-cinemeta.strem.io/manifest.json"
     const val OFFICIAL_PROVIDERS_MANIFEST =
         "https://raw.githubusercontent.com/TheARCreactorGUY/Plugins/main/manifest.json"
+    const val HDHUB_STREAM_ADDON_MANIFEST =
+        "https://hdhub.thevolecitor.qzz.io/eyJ0b3Jib3giOiJ1bnNldCIsInF1YWxpdGllcyI6IjIxNjBwLDEwODBwLDcyMHAiLCJzb3J0IjoiZGVzYyJ9/manifest.json"
+    const val PIPE_STREAM_ADDON_MANIFEST =
+        "https://pipe.boringways.workers.dev/manifest.json"
 }

@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.cinestream.app.AppContainer
-import com.cinestream.app.data.model.DefaultAddons
+import com.cinestream.app.data.download.DownloadEntry
 import com.cinestream.app.data.model.LibraryItem
 import com.cinestream.app.data.model.MetaDetail
 import com.cinestream.app.data.model.StreamSearchProgress
@@ -31,8 +31,9 @@ data class DetailUiState(
     val episodesInSelectedSeason: List<VideoEpisode> = emptyList(),
     val historyByKey: Map<String, WatchHistoryItem> = emptyMap(),
     val latestSeriesHistory: WatchHistoryItem? = null,
-    // Stream picker state
+    // Stream / Download picker state
     val showStreamSheet: Boolean = false,
+    val streamSheetForDownload: Boolean = false,
     val streamTargetTitle: String = "",
     val targetSeason: Int? = null,
     val targetEpisode: Int? = null,
@@ -54,6 +55,7 @@ class DetailViewModel(
     private val _selectedSeason = MutableStateFlow(1)
 
     private val _showSheet = MutableStateFlow(false)
+    private val _sheetForDownload = MutableStateFlow(false)
     private val _streamTargetTitle = MutableStateFlow("")
     private val _targetSeason = MutableStateFlow<Int?>(null)
     private val _targetEpisode = MutableStateFlow<Int?>(null)
@@ -71,6 +73,7 @@ class DetailViewModel(
         container.storage.watchlist,
         container.storage.watchHistory,
         _showSheet,
+        _sheetForDownload,
         _streamTargetTitle,
         _targetSeason,
         _targetEpisode,
@@ -83,17 +86,18 @@ class DetailViewModel(
         val detail = arr[2] as MetaDetail?
         val season = arr[3] as Int
         @Suppress("UNCHECKED_CAST")
-        val watchlist = arr[4] as List<com.cinestream.app.data.model.LibraryItem>
+        val watchlist = arr[4] as List<LibraryItem>
         @Suppress("UNCHECKED_CAST")
         val history = arr[5] as List<WatchHistoryItem>
         val showSheet = arr[6] as Boolean
-        val targetTitle = arr[7] as String
-        val tSeason = arr[8] as Int?
-        val tEp = arr[9] as Int?
-        val tEpTitle = arr[10] as String?
+        val forDownload = arr[7] as Boolean
+        val targetTitle = arr[8] as String
+        val tSeason = arr[9] as Int?
+        val tEp = arr[10] as Int?
+        val tEpTitle = arr[11] as String?
         @Suppress("UNCHECKED_CAST")
-        val streams = arr[11] as List<StreamSource>
-        val prog = arr[12] as StreamSearchProgress
+        val streams = arr[12] as List<StreamSource>
+        val prog = arr[13] as StreamSearchProgress
 
         val videos = detail?.videos.orEmpty()
         val seasons = videos.map { it.season }.distinct().sortedWith(
@@ -116,6 +120,7 @@ class DetailViewModel(
             historyByKey = histMap,
             latestSeriesHistory = latestSeries,
             showStreamSheet = showSheet,
+            streamSheetForDownload = forDownload,
             streamTargetTitle = targetTitle,
             targetSeason = tSeason,
             targetEpisode = tEp,
@@ -176,31 +181,40 @@ class DetailViewModel(
         }
     }
 
-    fun findStreamsForMovieOrResume() {
-        val d = _detail.value ?: return
-        if (d.type == "movie") {
-            startStreamSearch(season = null, episode = null, episodeTitle = null)
-        } else {
-            val hist = container.storage.watchHistory.value.firstOrNull { it.metaId == d.id }
-            val season = hist?.season ?: uiState.value.selectedSeason
-            val ep = hist?.episode ?: uiState.value.episodesInSelectedSeason.firstOrNull()?.episodeNumber ?: 1
-            val epTitle = d.videos.firstOrNull { it.season == season && it.episodeNumber == ep }?.displayTitle
-            startStreamSearch(season = season, episode = ep, episodeTitle = epTitle)
-        }
+    fun resolvePrimaryTarget(): Triple<Int?, Int?, String?> {
+        val d = _detail.value ?: return Triple(null, null, null)
+        if (d.type == "movie") return Triple(null, null, null)
+        val hist = container.storage.watchHistory.value.firstOrNull { it.metaId == d.id }
+        val season = hist?.season ?: uiState.value.selectedSeason
+        val ep = hist?.episode ?: uiState.value.episodesInSelectedSeason.firstOrNull()?.episodeNumber ?: 1
+        val epTitle = d.videos.firstOrNull { it.season == season && it.episodeNumber == ep }?.displayTitle
+        return Triple(season, ep, epTitle)
     }
 
-    fun findStreamsForEpisode(ep: VideoEpisode) {
+    fun findStreamsForMovieOrResume(forDownload: Boolean = false) {
+        val (season, ep, epTitle) = resolvePrimaryTarget()
+        startStreamSearch(season = season, episode = ep, episodeTitle = epTitle, forDownload = forDownload)
+    }
+
+    fun findStreamsForEpisode(ep: VideoEpisode, forDownload: Boolean = false) {
         startStreamSearch(
             season = ep.season,
             episode = ep.episodeNumber,
-            episodeTitle = ep.displayTitle
+            episodeTitle = ep.displayTitle,
+            forDownload = forDownload
         )
     }
 
-    fun startStreamSearch(season: Int?, episode: Int?, episodeTitle: String?) {
+    fun startStreamSearch(
+        season: Int?,
+        episode: Int?,
+        episodeTitle: String?,
+        forDownload: Boolean = false
+    ) {
         val d = _detail.value ?: return
         streamSearchJob?.cancel()
 
+        _sheetForDownload.value = forDownload
         _showSheet.value = true
         _targetSeason.value = season
         _targetEpisode.value = episode
@@ -214,7 +228,6 @@ class DetailViewModel(
         }
 
         streamSearchJob = viewModelScope.launch {
-            // Ensure provider manifests are hydrated if default manifest hasn't loaded yet
             val currentManifests = container.storage.providerManifests.value
             val hydrated = currentManifests.map { m ->
                 if (m.enabled && m.scrapers.isEmpty()) {
@@ -238,7 +251,8 @@ class DetailViewModel(
                 season = season,
                 episode = episode,
                 manifests = hydrated,
-                settings = container.storage.settings.value
+                settings = container.storage.settings.value,
+                streamAddons = container.storage.streamAddons.value
             ).collect { update ->
                 _streams.value = update.streams
                 _progress.value = update.progress
@@ -278,6 +292,34 @@ class DetailViewModel(
                 episodeTitle = _targetEpisodeTitle.value,
                 episodesInSeason = epsInSeason,
                 startPositionMs = existingPos
+            )
+        )
+    }
+
+    fun prepareOfflinePlayerPayload(entry: DownloadEntry): Long? {
+        val d = _detail.value ?: return null
+        val m = entry.meta
+        val histKey = m.key
+        val existingPos = container.storage.watchHistory.value
+            .firstOrNull { it.key == histKey }
+            ?.takeIf { !it.isCompleted }
+            ?.positionMs ?: 0L
+
+        val epsInSeason = if (m.season != null) {
+            d.videos.filter { it.season == m.season }.sortedBy { it.episodeNumber }
+        } else emptyList()
+
+        return PlayerLaunchStore.put(
+            PlayerLaunchPayload(
+                detail = d,
+                streams = listOf(m.stream),
+                initialStreamIndex = 0,
+                season = m.season,
+                episode = m.episode,
+                episodeTitle = m.episodeTitle,
+                episodesInSeason = epsInSeason,
+                startPositionMs = existingPos,
+                offline = entry.request
             )
         )
     }

@@ -2,9 +2,12 @@ package com.cinestream.app
 
 import com.cinestream.app.data.model.AppSettings
 import com.cinestream.app.data.model.InstalledCatalogAddon
+import com.cinestream.app.data.model.InstalledStreamAddon
 import com.cinestream.app.data.model.PreferredAudio
 import com.cinestream.app.data.model.PreferredQuality
 import com.cinestream.app.data.model.StremioCatalogResponse
+import com.cinestream.app.data.model.StremioManifest
+import com.cinestream.app.data.model.StremioMetaResponse
 import com.cinestream.app.data.model.StreamSource
 import com.cinestream.app.data.network.NetworkClient
 import com.cinestream.app.data.network.PluginRepository
@@ -15,6 +18,7 @@ import com.cinestream.app.data.runtime.StreamManager
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.BufferedReader
@@ -164,21 +168,54 @@ class PluginRuntimeTest {
     fun stremioUrlNormalizationAndCatalogDecodingWork() {
         val client = StremioCatalogClient()
         assertEquals(
-            "https://v3-cinemeta.strem.io/manifest.json",
-            client.normalizeManifestUrl("stremio://v3-cinemeta.strem.io/manifest.json")
+            "https://catalog.nuvio.tv/manifest.json",
+            client.normalizeManifestUrl("stremio://catalog.nuvio.tv/manifest.json")
         )
         assertEquals(
             "https://example.org/addon/manifest.json",
             client.normalizeManifestUrl("example.org/addon/")
         )
 
+        val nuvioManifestJson = """
+            {
+              "id": "com.nuvio.tmdb.catalogs",
+              "version": "1.2.0",
+              "name": "Nuvio Catalog Addon",
+              "resources": ["catalog", {"name":"meta","types":["movie","series"],"idPrefixes":["tt","tmdb:"]}],
+              "types": ["movie","series"],
+              "catalogs": [{"type":"movie","id":"trending-movies","name":"Trending Movies"}]
+            }
+        """.trimIndent()
+        val manifest = NetworkClient.json.decodeFromString<StremioManifest>(nuvioManifestJson)
+        assertTrue(manifest.hasResource("catalog"))
+        assertTrue(manifest.hasResource("meta"))
+        assertEquals(listOf("tt", "tmdb:"), manifest.effectiveIdPrefixes("meta"))
+
+        val metaJson = """
+            {
+              "meta": {
+                "id": "tt0133093",
+                "type": "movie",
+                "name": "The Matrix",
+                "releaseInfo": "1999",
+                "app_extras": {
+                  "cast": [{"name": "Keanu Reeves", "character": "Neo", "photo": "https://img.test/neo.jpg"}]
+                }
+              }
+            }
+        """.trimIndent()
+        val meta = NetworkClient.json.decodeFromString<StremioMetaResponse>(metaJson).meta!!
+        assertEquals(1, meta.displayCast.size)
+        assertEquals("Neo", meta.displayCast.first().character)
+        assertEquals("https://img.test/neo.jpg", meta.displayCast.first().photo)
+
         val addon = InstalledCatalogAddon(
-            manifestUrl = "https://v3-cinemeta.strem.io/manifest.json",
-            id = "com.linvo.cinemeta",
-            name = "Cinemeta",
-            version = "3.0.14"
+            manifestUrl = "https://catalog.nuvio.tv/manifest.json",
+            id = "com.nuvio.tmdb.catalogs",
+            name = "Nuvio Catalog Addon",
+            version = "1.2.0"
         )
-        assertEquals("https://v3-cinemeta.strem.io", addon.baseUrl)
+        assertEquals("https://catalog.nuvio.tv", addon.baseUrl)
 
         val sampleJson = """
             {"metas":[{"id":"tt0137523","moviedb_id":550,"type":"movie","name":"Fight Club","year":"1999","imdbRating":"8.8"}]}
@@ -187,6 +224,68 @@ class PluginRuntimeTest {
         assertEquals(1, decoded.metas.size)
         assertEquals(550, decoded.metas.first().moviedbId)
         assertEquals("tt0137523", decoded.metas.first().effectiveImdbId)
+    }
+
+    @Test
+    fun stremioStreamParserHandlesHdHubProxyHeadersAndPipeTorrents() {
+        val client = StremioCatalogClient()
+        val hdHub = InstalledStreamAddon(
+            manifestUrl = "https://hdhub.thevolecitor.qzz.io/cfg/manifest.json",
+            id = "com.stremio.HdHub",
+            name = "HdHub",
+            version = "1.0.7"
+        )
+        val hdHubJson = """
+            {
+              "streams": [
+                {"name": "Donation", "externalUrl": "https://hdhub.example/donate.html"},
+                {"name": "HdHub 1080p", "description": "Server", "url": "https://hubcloud.mov/play4u/index.html?u=abc"},
+                {
+                  "name": "HDPlay 1080p",
+                  "description": "[HDPlay] Breaking Bad S01 - EP01\nAudio: English, Hindi\nQuality: 1080p",
+                  "url": "https://hdhub.thevolecitor.qzz.io/resolve/hdplay/m3u8/demo.m3u8?q=1080p",
+                  "behaviorHints": {
+                    "videoSize": 2500000000,
+                    "proxyHeaders": {"request": {"Referer": "https://hdplay4u.net/", "Origin": "https://hdplay4u.net"}}
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        val hdStreams = client.parseStremioStreams(hdHubJson, hdHub)
+        assertEquals(1, hdStreams.size)
+        assertEquals("1080p", hdStreams.first().normalizedQuality)
+        assertEquals("HLS", hdStreams.first().displayFormat)
+        assertEquals("https://hdplay4u.net/", hdStreams.first().headers["Referer"])
+        assertTrue("hin" in hdStreams.first().language)
+
+        val pipe = InstalledStreamAddon(
+            manifestUrl = "https://pipe.boringways.workers.dev/manifest.json",
+            id = "org.boringways.pipe",
+            name = "Pipe",
+            version = "2.0.0"
+        )
+        val pipeJson = """
+            {
+              "streams": [
+                {
+                  "name": "Pipe\n4K • BluRay",
+                  "title": "The Matrix (1999).mkv\n4K UHD • BluRay",
+                  "infoHash": "28dec3ac8cc8c5758730a334d98705dd698f7bc1",
+                  "fileIdx": 0,
+                  "behaviorHints": {"videoSize": 6968584437}
+                }
+              ]
+            }
+        """.trimIndent()
+        val pipeStreams = client.parseStremioStreams(pipeJson, pipe)
+        assertEquals(1, pipeStreams.size)
+        val p = pipeStreams.first()
+        assertTrue(p.isTorrent)
+        assertEquals("TORRENT", p.displayFormat)
+        assertEquals("4K 2160p", p.normalizedQuality)
+        assertNotNull(p.magnetUri)
+        assertTrue(p.magnetUri!!.startsWith("magnet:?xt=urn:btih:28dec3ac8cc8c5758730a334d98705dd698f7bc1"))
     }
 
     @Test
@@ -240,7 +339,7 @@ class PluginRuntimeTest {
         if (System.getProperty("runLivePluginTest") != "true") return@runTest
 
         val catalogClient = StremioCatalogClient()
-        val addon = catalogClient.fetchAddonManifest("https://v3-cinemeta.strem.io/manifest.json", true)
+        val addon = catalogClient.fetchAddonManifest("https://catalog.nuvio.tv/manifest.json", true)
         assertTrue(addon.catalogs.isNotEmpty())
 
         val detail = catalogClient.fetchMeta(addon, "movie", "tt0137523")!!
