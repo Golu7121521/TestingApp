@@ -310,21 +310,15 @@ fun SearchScreen(viewModel: SearchViewModel, onOpenDetail: (type: String, id: St
         } else if (state.results.isEmpty() && !state.isSearching) {
             EmptyState(Icons.Rounded.SearchOff, "Nothing found", state.error ?: "Check the spelling or try another title.")
         } else {
-            LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            LazyVerticalGrid(
+                GridCells.Adaptive(104.dp), contentPadding = PaddingValues(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
                 items(state.results, key = { "${it.type}:${it.id}" }) { item ->
-                    Row(Modifier.fillMaxWidth().clickable { onOpenDetail(item.type, item.id) }, verticalAlignment = Alignment.CenterVertically) {
-                        Art(item.poster, Modifier.width(74.dp).height(108.dp))
-                        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
-                            Text(item.name, fontWeight = FontWeight.Bold, color = CineColors.TextPrimary, maxLines = 2)
-                            Text(
-                                listOf(if (item.type == "movie") "Movie" else "Series", item.displayYear).filter { it.isNotBlank() }.joinToString(", "),
-                                fontSize = 12.sp, color = CineColors.TextSecondary
-                            )
-                            item.imdbRating?.takeIf { it.isNotBlank() }?.let {
-                                Text("IMDb $it", fontSize = 12.sp, color = CineColors.GoldBadge)
-                            }
-                        }
-                        Icon(Icons.Rounded.ChevronRight, null, tint = CineColors.TextMuted)
+                    Column(Modifier.clickable { onOpenDetail(item.type, item.id) }) {
+                        Art(item.poster, Modifier.fillMaxWidth().aspectRatio(2f / 3f), 10)
+                        Text(item.name, Modifier.padding(top = 4.dp), fontSize = 12.sp, maxLines = 1,
+                            overflow = TextOverflow.Ellipsis, color = CineColors.TextPrimary)
                     }
                 }
             }

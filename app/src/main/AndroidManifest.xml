@@ -39,6 +39,12 @@
             android:supportsPictureInPicture="true"
             android:theme="@style/Theme.CineStream.Player" />
 
+        <activity
+            android:name=".ui.detail.TrailerActivity"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation|keyboardHidden"
+            android:exported="false"
+            android:theme="@style/Theme.CineStream.Player" />
+
         <service
             android:name=".data.download.MediaDownloadService"
             android:exported="false"

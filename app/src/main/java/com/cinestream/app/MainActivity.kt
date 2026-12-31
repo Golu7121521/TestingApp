@@ -10,6 +10,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.exoplayer.offline.DownloadService
 import com.cinestream.app.data.download.MediaDownloadService
 import android.os.Bundle
@@ -121,33 +122,23 @@ private fun CineStreamRoot(
         bottomBar = {
             if (showBottomBar) {
                 Row(
-                    Modifier.fillMaxWidth().background(CineColors.ObsidianBg).navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(50)).background(CineColors.SurfaceElevated).padding(6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    Modifier.fillMaxWidth().background(CineColors.SurfaceDark).navigationBarsPadding().height(60.dp)
                 ) {
                     TOP_TABS.forEach { tab ->
-                        val selected = currentRoute == tab.route
-                        Row(
-                            Modifier.clip(RoundedCornerShape(50))
-                                .background(if (selected) CineColors.Accent else Color.Transparent)
-                                .clickable {
-                                    navController.navigate(tab.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
+                        val tint = if (currentRoute == tab.route) CineColors.Accent else CineColors.TextMuted
+                        Column(
+                            Modifier.weight(1f).fillMaxHeight().clickable {
+                                navController.navigate(tab.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            val tint = if (selected) Color(0xFF1A1200) else CineColors.TextSecondary
-                            Icon(tab.icon, contentDescription = tab.label, tint = tint)
-                            if (selected) {
-                                Spacer(Modifier.width(8.dp))
-                                Text(tab.label, color = tint, fontWeight = FontWeight.Bold)
-                            }
+                            Icon(tab.icon, contentDescription = null, tint = tint, modifier = Modifier.size(24.dp))
+                            Text(tab.label, color = tint, fontSize = 11.sp, maxLines = 1)
                         }
                     }
                 }

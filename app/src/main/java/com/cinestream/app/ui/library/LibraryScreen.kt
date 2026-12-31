@@ -71,7 +71,11 @@ fun LibraryScreen(
 
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         ScreenTitle("Library")
-        Pills(listOf("Downloads", "My List", "History"), tab) { tab = it }
+        TabRow(tab, containerColor = CineColors.ObsidianBg) {
+            listOf("Downloads", "My List", "History").forEachIndexed { i, label ->
+                Tab(tab == i, { tab = i }, text = { Text(label, maxLines = 1) })
+            }
+        }
         Spacer(Modifier.height(8.dp))
         when (tab) {
             0 -> if (downloads.isEmpty()) {

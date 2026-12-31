@@ -10,27 +10,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object CineColors {
-    val ObsidianBg = Color(0xFF07080C)
-    val SurfaceDark = Color(0xFF11131A)
-    val SurfaceElevated = Color(0xFF1A1D27)
-    val SurfaceHighlight = Color(0xFF272B38)
-    val Accent = Color(0xFFFFB224)
+    val ObsidianBg = Color(0xFF0B1020)
+    val SurfaceDark = Color(0xFF121A2F)
+    val SurfaceElevated = Color(0xFF1B2540)
+    val SurfaceHighlight = Color(0xFF283456)
+    val Accent = Color(0xFF1F80E0)
     val CoralAccent = Color(0xFFFF6B5E)
-    val SkyAccent = Color(0xFF8FB8FF)
+    val SkyAccent = Color(0xFF6CB6FF)
     val GoldBadge = Color(0xFFFFD166)
     val EmeraldBadge = Color(0xFF4ADE9A)
     val Purple4K = Color(0xFFC79BFF)
-    val TextPrimary = Color(0xFFF5F3EE)
-    val TextSecondary = Color(0xFFA7A9B5)
-    val TextMuted = Color(0xFF6E7180)
-    val DividerSubtle = Color(0xFF242834)
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFFB3BCD6)
+    val TextMuted = Color(0xFF7C87A6)
+    val DividerSubtle = Color(0xFF263150)
 }
 
 private val CineDarkColorScheme = darkColorScheme(
     primary = CineColors.Accent,
-    onPrimary = Color(0xFF1A1200),
-    primaryContainer = Color(0xFF3D2A04),
-    onPrimaryContainer = Color(0xFFFFE2A8),
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0F3A6B),
+    onPrimaryContainer = Color(0xFFD6EAFF),
     secondary = CineColors.SkyAccent,
     onSecondary = Color(0xFF042230),
     secondaryContainer = Color(0xFF16324A),
@@ -89,9 +89,11 @@ private val CineTypography = Typography(
 
 @Composable
 fun CineStreamTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = CineDarkColorScheme,
-        typography = CineTypography,
-        content = content
-    )
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val capped = androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.15f))
+    androidx.compose.runtime.CompositionLocalProvider(
+        androidx.compose.ui.platform.LocalDensity provides capped
+    ) {
+        MaterialTheme(colorScheme = CineDarkColorScheme, typography = CineTypography, content = content)
+    }
 }

@@ -58,44 +58,50 @@ fun HomeScreen(
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
             item(key = "header") {
-                Column(
-                    Modifier.fillMaxWidth()
-                        .background(Brush.verticalGradient(listOf(Color(0xFF3D2A04), CineColors.ObsidianBg)))
-                        .statusBarsPadding()
-                ) {
+                Column(Modifier.fillMaxWidth().statusBarsPadding()) {
                     ScreenTitle("CineStream")
-                    Pills(listOf("All", "Movies", "Series"), filter) { filter = it }
-                    Spacer(Modifier.height(18.dp))
+                    Pills(listOf("For you", "Movies", "Series"), filter) { filter = it }
+                    Spacer(Modifier.height(12.dp))
                     if (hero.isNotEmpty()) key(filter) {
                         val pager = rememberPagerState { hero.size }
-                        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 40.dp), pageSpacing = 14.dp) { page ->
+                        LaunchedEffect(pager.currentPage, hero.size) {
+                            kotlinx.coroutines.delay(5000)
+                            if (hero.size > 1) pager.animateScrollToPage((pager.currentPage + 1) % hero.size)
+                        }
+                        HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 10.dp) { page ->
                             val item = hero[page]
-                            val saved = "${item.type}:${item.id}" in state.watchlistIds
                             Box(
-                                Modifier.fillMaxWidth().aspectRatio(0.68f).clip(RoundedCornerShape(24.dp))
+                                Modifier.fillMaxWidth().aspectRatio(16f / 11f).clip(RoundedCornerShape(14.dp))
                                     .clickable { onOpenDetail(item.type, item.id, null) }
                             ) {
-                                Art(item.poster ?: item.background, Modifier.fillMaxSize(), 24)
-                                Column(
-                                    Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                                        .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(0.95f))))
-                                        .padding(16.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Spacer(Modifier.height(48.dp))
-                                    Text(item.displayGenres.take(3).joinToString(", "), color = Color.White, fontSize = 13.sp)
-                                    Spacer(Modifier.height(10.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        Button({ onOpenDetail(item.type, item.id, null) }, Modifier.weight(1f)) {
-                                            Icon(Icons.Rounded.PlayArrow, null)
-                                            Text("Watch")
-                                        }
-                                        FilledTonalButton({ viewModel.toggleWatchlist(item) }, Modifier.weight(1f)) {
-                                            Icon(if (saved) Icons.Rounded.Check else Icons.Rounded.Add, null)
-                                            Text("My List")
-                                        }
+                                Art(item.background ?: item.poster, Modifier.fillMaxSize(), 14)
+                                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                                    0.35f to Color.Transparent, 1f to Color.Black.copy(0.95f)
+                                )))
+                                Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(item.name, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Black,
+                                            maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                        Text(item.displayGenres.take(2).joinToString(", "), color = CineColors.TextSecondary,
+                                            fontSize = 12.sp, maxLines = 1)
+                                    }
+                                    FilledIconButton({ viewModel.toggleWatchlist(item) }, Modifier.size(44.dp),
+                                        colors = IconButtonDefaults.filledIconButtonColors(containerColor = CineColors.SurfaceHighlight)) {
+                                        Icon(if ("${item.type}:${item.id}" in state.watchlistIds) Icons.Rounded.Check else Icons.Rounded.Add,
+                                            "My List", tint = Color.White)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    FilledIconButton({ onOpenDetail(item.type, item.id, null) }, Modifier.size(44.dp)) {
+                                        Icon(Icons.Rounded.PlayArrow, "Watch")
                                     }
                                 }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth().padding(10.dp), horizontalArrangement = Arrangement.Center) {
+                            repeat(hero.size) { i ->
+                                Box(Modifier.padding(horizontal = 3.dp).size(if (i == pager.currentPage) 18.dp else 6.dp, 6.dp)
+                                    .clip(CircleShape).background(if (i == pager.currentPage) CineColors.Accent else CineColors.SurfaceHighlight))
                             }
                         }
                     }

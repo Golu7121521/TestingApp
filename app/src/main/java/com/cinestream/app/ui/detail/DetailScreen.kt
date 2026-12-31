@@ -66,57 +66,44 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit, onLaunchPlayer:
 
             LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
                 item {
-                    Box(Modifier.fillMaxWidth().height(440.dp)) {
-                        Art(detail.background ?: detail.poster, Modifier.fillMaxSize(), 0)
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            0f to Color.Black.copy(0.4f), 0.45f to Color.Transparent, 1f to CineColors.ObsidianBg
-                        )))
-                        Column(
-                            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            if (!detail.logo.isNullOrBlank()) {
-                                AsyncImage(detail.logo, detail.name, Modifier.fillMaxWidth(0.75f).height(90.dp))
-                            } else {
-                                Text(detail.name, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Black,
-                                    textAlign = TextAlign.Center, color = Color.White)
+                    Column(Modifier.statusBarsPadding()) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(16f / 10f)) {
+                            Art(detail.background ?: detail.poster, Modifier.fillMaxSize(), 0)
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                                0.5f to Color.Transparent, 1f to CineColors.ObsidianBg
+                            )))
+                            if (trailer != null) FilledIconButton(
+                                { TrailerActivity.open(context, trailer) }, Modifier.align(Alignment.Center).size(60.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(0.6f))
+                            ) { Icon(Icons.Rounded.PlayArrow, "Watch trailer", Modifier.size(36.dp), Color.White) }
+                        }
+                        Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(detail.name, fontSize = 26.sp, lineHeight = 30.sp, fontWeight = FontWeight.Black, color = Color.White)
+                            Text(
+                                listOfNotNull(detail.displayYear, detail.runtime,
+                                    detail.imdbRating?.takeIf { it.isNotBlank() && it != "0" }?.let { "IMDb $it" })
+                                    .filter { it.isNotBlank() }.joinToString(", "),
+                                fontSize = 13.sp, color = CineColors.TextSecondary
+                            )
+                            Button(viewModel::findStreamsForMovieOrResume, Modifier.fillMaxWidth().height(50.dp), shape = RoundedCornerShape(8.dp)) {
+                                Icon(Icons.Rounded.PlayArrow, null)
+                                Spacer(Modifier.width(6.dp))
+                                Text(playLabel, fontWeight = FontWeight.Bold)
                             }
-                            Spacer(Modifier.height(10.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                detail.imdbRating?.takeIf { it.isNotBlank() && it != "0" }?.let {
-                                    Text("IMDb $it", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = CineColors.GoldBadge)
+                            Text(detail.displayGenres.take(3).joinToString(", "), fontSize = 12.sp, color = CineColors.SkyAccent)
+                            Row(Modifier.fillMaxWidth()) {
+                                Action(Icons.Rounded.Download, "Download", Modifier.weight(1f), viewModel::findStreamsForMovieOrResume)
+                                if (trailer != null) Action(Icons.Rounded.Movie, "Trailer", Modifier.weight(1f)) {
+                                    TrailerActivity.open(context, trailer)
                                 }
-                                Text(detail.displayYear, fontSize = 13.sp, color = CineColors.TextSecondary)
-                                detail.runtime?.let { Text(it, fontSize = 13.sp, color = CineColors.TextSecondary) }
-                            }
-                            Text(detail.displayGenres.take(3).joinToString(", "), fontSize = 13.sp, color = CineColors.TextSecondary)
-                        }
-                    }
-                }
-                item {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Button(viewModel::findStreamsForMovieOrResume, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Rounded.PlayArrow, null)
-                            Text(playLabel, fontWeight = FontWeight.Bold)
-                        }
-                        // Downloading starts from the same source list as playback.
-                        FilledTonalButton(viewModel::findStreamsForMovieOrResume, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                            Icon(Icons.Rounded.Download, null)
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (series) "Download episode" else "Download")
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                            Action(if (state.isInLibrary) Icons.Rounded.Check else Icons.Rounded.Add, "My List", viewModel::toggleWatchlist)
-                            if (trailer != null) Action(Icons.Rounded.Movie, "Trailer") {
-                                runCatching {
-                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$trailer")))
+                                Action(if (state.isInLibrary) Icons.Rounded.Check else Icons.Rounded.Add, "My List",
+                                    Modifier.weight(1f), viewModel::toggleWatchlist)
+                                Action(Icons.Rounded.Share, "Share", Modifier.weight(1f)) {
+                                    context.startActivity(Intent.createChooser(
+                                        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "${detail.name} ${detail.displayYear}"),
+                                        null
+                                    ))
                                 }
-                            }
-                            Action(Icons.Rounded.Share, "Share") {
-                                context.startActivity(Intent.createChooser(
-                                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "${detail.name} ${detail.displayYear}"),
-                                    null
-                                ))
                             }
                         }
                     }
@@ -234,10 +221,10 @@ fun DetailScreen(viewModel: DetailViewModel, onBack: () -> Unit, onLaunchPlayer:
 }
 
 @Composable
-private fun Action(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(Modifier.clickable(onClick = onClick).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Action(icon: ImageVector, label: String, modifier: Modifier, onClick: () -> Unit) {
+    Column(modifier.clickable(onClick = onClick).padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Icon(icon, null, tint = CineColors.TextPrimary)
-        Text(label, fontSize = 12.sp, color = CineColors.TextSecondary)
+        Text(label, fontSize = 12.sp, maxLines = 1, color = CineColors.TextSecondary)
     }
 }
 
