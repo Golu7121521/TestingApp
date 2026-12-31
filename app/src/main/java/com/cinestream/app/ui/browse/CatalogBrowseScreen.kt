@@ -141,7 +141,7 @@ fun CatalogBrowseScreen(
                             onClick = { selectedGenre = null },
                             label = { Text("All") },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = CineColors.CrimsonPrimary,
+                                selectedContainerColor = CineColors.Accent,
                                 selectedLabelColor = Color.White,
                                 containerColor = CineColors.SurfaceDark,
                                 labelColor = CineColors.TextSecondary
@@ -155,7 +155,7 @@ fun CatalogBrowseScreen(
                         onClick = { selectedGenre = genre },
                         label = { Text(genre) },
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = CineColors.CrimsonPrimary,
+                            selectedContainerColor = CineColors.Accent,
                             selectedLabelColor = Color.White,
                             containerColor = CineColors.SurfaceDark,
                             labelColor = CineColors.TextSecondary
@@ -167,7 +167,7 @@ fun CatalogBrowseScreen(
 
         if (isLoading) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(color = CineColors.CrimsonPrimary)
+                CircularProgressIndicator(color = CineColors.Accent)
             }
         } else {
             LazyVerticalGrid(

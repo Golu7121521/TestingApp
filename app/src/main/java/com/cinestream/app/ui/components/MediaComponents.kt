@@ -127,7 +127,7 @@ fun PosterCard(
 
             if (showTypeBadge) {
                 Surface(
-                    color = if (item.type == "movie") CineColors.CrimsonPrimary.copy(alpha = 0.9f)
+                    color = if (item.type == "movie") CineColors.Accent.copy(alpha = 0.9f)
                     else CineColors.SkyAccent.copy(alpha = 0.9f),
                     shape = RoundedCornerShape(6.dp),
                     modifier = Modifier
@@ -239,7 +239,7 @@ fun ContinueWatchingCard(
                     )
             )
             Surface(
-                color = CineColors.CrimsonPrimary.copy(alpha = 0.92f),
+                color = CineColors.Accent.copy(alpha = 0.92f),
                 shape = RoundedCornerShape(50),
                 modifier = Modifier.align(Alignment.Center)
             ) {
@@ -284,7 +284,7 @@ fun ContinueWatchingCard(
 
         LinearProgressIndicator(
             progress = { item.progressFraction },
-            color = CineColors.CrimsonPrimary,
+            color = CineColors.Accent,
             trackColor = CineColors.SurfaceHighlight,
             modifier = Modifier
                 .fillMaxWidth()

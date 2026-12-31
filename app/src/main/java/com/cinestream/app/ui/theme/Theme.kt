@@ -10,27 +10,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
 object CineColors {
-    val ObsidianBg = Color(0xFF0B0D14)
-    val SurfaceDark = Color(0xFF131722)
-    val SurfaceElevated = Color(0xFF1B2030)
-    val SurfaceHighlight = Color(0xFF242B3E)
-    val CrimsonPrimary = Color(0xFFE50914)
-    val CoralAccent = Color(0xFFFF3D5A)
-    val SkyAccent = Color(0xFF38BDF8)
-    val GoldBadge = Color(0xFFF59E0B)
-    val EmeraldBadge = Color(0xFF10B981)
-    val Purple4K = Color(0xFFA855F7)
-    val TextPrimary = Color(0xFFF8FAFC)
-    val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
-    val DividerSubtle = Color(0xFF232A3B)
+    val ObsidianBg = Color(0xFF07080C)
+    val SurfaceDark = Color(0xFF11131A)
+    val SurfaceElevated = Color(0xFF1A1D27)
+    val SurfaceHighlight = Color(0xFF272B38)
+    val Accent = Color(0xFFFFB224)
+    val CoralAccent = Color(0xFFFF6B5E)
+    val SkyAccent = Color(0xFF8FB8FF)
+    val GoldBadge = Color(0xFFFFD166)
+    val EmeraldBadge = Color(0xFF4ADE9A)
+    val Purple4K = Color(0xFFC79BFF)
+    val TextPrimary = Color(0xFFF5F3EE)
+    val TextSecondary = Color(0xFFA7A9B5)
+    val TextMuted = Color(0xFF6E7180)
+    val DividerSubtle = Color(0xFF242834)
 }
 
 private val CineDarkColorScheme = darkColorScheme(
-    primary = CineColors.CrimsonPrimary,
-    onPrimary = Color.White,
-    primaryContainer = Color(0xFF4A0E17),
-    onPrimaryContainer = Color(0xFFFFD9DE),
+    primary = CineColors.Accent,
+    onPrimary = Color(0xFF1A1200),
+    primaryContainer = Color(0xFF3D2A04),
+    onPrimaryContainer = Color(0xFFFFE2A8),
     secondary = CineColors.SkyAccent,
     onSecondary = Color(0xFF042230),
     secondaryContainer = Color(0xFF16324A),

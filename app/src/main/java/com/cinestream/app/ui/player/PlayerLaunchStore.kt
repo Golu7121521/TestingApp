@@ -14,7 +14,8 @@ data class PlayerLaunchPayload(
     val episode: Int? = null,
     val episodeTitle: String? = null,
     val episodesInSeason: List<VideoEpisode> = emptyList(),
-    val startPositionMs: Long = 0L
+    val startPositionMs: Long = 0L,
+    val offline: androidx.media3.exoplayer.offline.DownloadRequest? = null
 )
 
 object PlayerLaunchStore {

@@ -1,23 +1,28 @@
 package com.cinestream.app
 
 import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.media3.exoplayer.offline.DownloadService
+import com.cinestream.app.data.download.MediaDownloadService
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -68,6 +73,11 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
+        // Resume unfinished downloads and allow their progress notification.
+        runCatching { DownloadService.start(this, MediaDownloadService::class.java) }
+        if (Build.VERSION.SDK_INT >= 33 && savedInstanceState == null) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
         val app = application as CineStreamApp
         setContent {
             CineStreamTheme {
@@ -110,33 +120,35 @@ private fun CineStreamRoot(
         containerColor = CineColors.ObsidianBg,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar(
-                    containerColor = CineColors.SurfaceDark,
-                    contentColor = CineColors.TextPrimary
+                Row(
+                    Modifier.fillMaxWidth().background(CineColors.ObsidianBg).navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .clip(RoundedCornerShape(50)).background(CineColors.SurfaceElevated).padding(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     TOP_TABS.forEach { tab ->
                         val selected = currentRoute == tab.route
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = {
-                                navController.navigate(tab.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                        Row(
+                            Modifier.clip(RoundedCornerShape(50))
+                                .background(if (selected) CineColors.Accent else Color.Transparent)
+                                .clickable {
+                                    navController.navigate(tab.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
-                            },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = CineColors.CrimsonPrimary,
-                                selectedTextColor = Color.White,
-                                unselectedIconColor = CineColors.TextMuted,
-                                unselectedTextColor = CineColors.TextMuted,
-                                indicatorColor = CineColors.CrimsonPrimary.copy(alpha = 0.16f)
-                            )
-                        )
+                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val tint = if (selected) Color(0xFF1A1200) else CineColors.TextSecondary
+                            Icon(tab.icon, contentDescription = tab.label, tint = tint)
+                            if (selected) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(tab.label, color = tint, fontWeight = FontWeight.Bold)
+                            }
+                        }
                     }
                 }
             }

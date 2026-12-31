@@ -63,7 +63,6 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VolumeUp
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -369,7 +368,11 @@ private fun PlayerScreen(
         val httpFactory = OkHttpDataSource.Factory(NetworkClient.okHttpClient)
             .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val offline = payload.offline
+        val mediaSourceFactory = DefaultMediaSourceFactory(
+            if (offline != null) com.cinestream.app.data.download.Downloads.playbackFactory(stream.headers)
+            else dataSourceFactory
+        )
 
         val subtitleConfigs = stream.subtitles.map { sub ->
             val mime = when {
@@ -391,10 +394,11 @@ private fun PlayerScreen(
             else -> null
         }
 
-        val mediaItemBuilder = MediaItem.Builder()
-            .setUri(Uri.parse(stream.url))
+        // The stored request carries the downloaded stream keys.
+        val mediaItemBuilder = (offline?.toMediaItem()?.buildUpon()
+            ?: MediaItem.Builder().setUri(Uri.parse(stream.url)))
             .setSubtitleConfigurations(subtitleConfigs)
-        if (mimeType != null) {
+        if (mimeType != null && offline == null) {
             mediaItemBuilder.setMimeType(mimeType)
         }
 
@@ -445,6 +449,28 @@ private fun PlayerScreen(
                 loadStreamIntoPlayer(foundStreams[0], 0L)
             } else {
                 playbackError = "No streams found for S${nextEp.season}E${nextEp.episodeNumber}."
+            }
+        }
+    }
+
+    fun playPreviousEpisode(prev: VideoEpisode) {
+        isLoadingNextEpisode = true
+        scope.launch {
+            var streams = emptyList<StreamSource>()
+            app.container.streamManager.discoverStreams(
+                payload.detail, prev.season, prev.episodeNumber,
+                app.container.storage.providerManifests.value,
+                app.container.storage.settings.value
+            ).collect { streams = it.streams }
+            isLoadingNextEpisode = false
+            if (streams.isNotEmpty()) {
+                payload = payload.copy(
+                    streams = streams, season = prev.season, episode = prev.episodeNumber,
+                    episodeTitle = prev.displayTitle, startPositionMs = 0L
+                )
+                currentStreamIndex = 0
+                currentPositionMs = 0L
+                loadStreamIntoPlayer(streams[0], 0L)
             }
         }
     }
@@ -685,9 +711,9 @@ private fun PlayerScreen(
         }
 
         // Buffering Spinner
-        if (isBuffering && playbackError == null && !isInPipMode) {
+        if (isBuffering && playbackError == null && !isInPipMode && (!controlsVisible || isLocked)) {
             CircularProgressIndicator(
-                color = CineColors.CrimsonPrimary,
+                color = CineColors.Accent,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
@@ -771,280 +797,60 @@ private fun PlayerScreen(
                 exit = fadeOut(),
                 modifier = Modifier.fillMaxSize()
             ) {
+                val prevEpisode = payload.episode?.let { cur ->
+                    payload.episodesInSeason.filter { it.episodeNumber < cur }.maxByOrNull { it.episodeNumber }
+                }
+                val seekBy: (Long) -> Unit = { delta ->
+                    val max = exoPlayer.duration.coerceAtLeast(0L)
+                    val target = (exoPlayer.currentPosition + delta).coerceAtLeast(0L)
+                        .let { if (max > 0L) it.coerceAtMost(max) else it }
+                    exoPlayer.seekTo(target)
+                    currentPositionMs = target
+                }
                 if (isLocked) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(24.dp)
-                    ) {
-                        Surface(
-                            color = Color.Black.copy(alpha = 0.7f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .align(Alignment.CenterStart)
-                                .clickable { isLocked = false }
-                        ) {
-                            Icon(
-                                Icons.Rounded.Lock,
-                                contentDescription = "Unlock Controls",
-                                tint = CineColors.CrimsonPrimary,
-                                modifier = Modifier.padding(14.dp)
-                            )
-                        }
-                    }
+                    LockedOverlay(onUnlock = { isLocked = false })
                 } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colorStops = arrayOf(
-                                        0.0f to Color.Black.copy(alpha = 0.78f),
-                                        0.25f to Color.Black.copy(alpha = 0.22f),
-                                        0.75f to Color.Black.copy(alpha = 0.22f),
-                                        1.0f to Color.Black.copy(alpha = 0.85f)
-                                    )
-                                )
-                            )
-                    ) {
-                        // TOP BAR
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .statusBarsPadding()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(onClick = onClose) {
-                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color.White)
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                val titleLine = buildString {
-                                    append(payload.detail.name)
-                                    if (payload.season != null && payload.episode != null) {
-                                        append(" • S${payload.season.toString().padStart(2, '0')}E${payload.episode.toString().padStart(2, '0')}")
-                                    }
-                                }
-                                Text(
-                                    text = titleLine,
-                                    color = Color.White,
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val subLine = buildList {
-                                    payload.episodeTitle?.takeIf { it.isNotBlank() }?.let { add(it) }
-                                    currentStream?.let {
-                                        add("${it.providerName} • ${it.normalizedQuality} ${it.displayFormat}")
-                                    }
-                                }.joinToString(" | ")
-                                if (subLine.isNotBlank()) {
-                                    Text(
-                                        text = subLine,
-                                        color = CineColors.TextSecondary,
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-
-                            IconButton(onClick = { showSourceDialog = true }) {
-                                Icon(Icons.Rounded.Layers, contentDescription = "Switch Source", tint = Color.White)
-                            }
-                            IconButton(onClick = { isLocked = true }) {
-                                Icon(Icons.Rounded.LockOpen, contentDescription = "Lock Controls", tint = Color.White)
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                IconButton(onClick = onEnterPip) {
-                                    Icon(Icons.Rounded.PictureInPictureAlt, contentDescription = "PiP", tint = Color.White)
-                                }
-                            }
-                        }
-
-                        // CENTER PLAYBACK CONTROLS
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalArrangement = Arrangement.spacedBy(26.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val hasPrevEp = payload.episode?.let { cur ->
-                                payload.episodesInSeason.any { it.episodeNumber < cur }
-                            } == true
-                            if (hasPrevEp) {
-                                IconButton(onClick = {
-                                    val cur = payload.episode ?: return@IconButton
-                                    val prev = payload.episodesInSeason.sortedBy { it.episodeNumber }
-                                        .lastOrNull { it.episodeNumber < cur } ?: return@IconButton
-                                    isLoadingNextEpisode = true
-                                    scope.launch {
-                                        var streams = emptyList<StreamSource>()
-                                        app.container.streamManager.discoverStreams(
-                                            payload.detail, prev.season, prev.episodeNumber,
-                                            app.container.storage.providerManifests.value,
-                                            app.container.storage.settings.value
-                                        ).collect { streams = it.streams }
-                                        isLoadingNextEpisode = false
-                                        if (streams.isNotEmpty()) {
-                                            payload = payload.copy(
-                                                streams = streams,
-                                                season = prev.season,
-                                                episode = prev.episodeNumber,
-                                                episodeTitle = prev.displayTitle,
-                                                startPositionMs = 0L
-                                            )
-                                            currentStreamIndex = 0
-                                            currentPositionMs = 0L
-                                            loadStreamIntoPlayer(streams[0], 0L)
-                                        }
-                                    }
-                                }) {
-                                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Previous Episode", tint = Color.White, modifier = Modifier.size(34.dp))
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    val stepMs = settings.seekIntervalSeconds * 1000L
-                                    val target = (exoPlayer.currentPosition - stepMs).coerceAtLeast(0L)
-                                    exoPlayer.seekTo(target)
-                                    currentPositionMs = target
-                                },
-                                modifier = Modifier.size(54.dp)
-                            ) {
-                                Icon(Icons.Rounded.Replay10, contentDescription = "Rewind", tint = Color.White, modifier = Modifier.size(38.dp))
-                            }
-
-                            Surface(
-                                color = CineColors.CrimsonPrimary,
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(68.dp)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) {
-                                        if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = if (isPlaying) "Pause" else "Play",
-                                        tint = Color.White,
-                                        modifier = Modifier.size(40.dp)
-                                    )
-                                }
-                            }
-
-                            IconButton(
-                                onClick = {
-                                    val stepMs = settings.seekIntervalSeconds * 1000L
-                                    val maxDur = exoPlayer.duration.coerceAtLeast(0L)
-                                    val target = if (maxDur > 0L) (exoPlayer.currentPosition + stepMs).coerceAtMost(maxDur)
-                                    else exoPlayer.currentPosition + stepMs
-                                    exoPlayer.seekTo(target)
-                                    currentPositionMs = target
-                                },
-                                modifier = Modifier.size(54.dp)
-                            ) {
-                                Icon(Icons.Rounded.Forward10, contentDescription = "Forward", tint = Color.White, modifier = Modifier.size(38.dp))
-                            }
-
-                            if (findNextEpisode() != null) {
-                                IconButton(onClick = ::playNextEpisode) {
-                                    Icon(Icons.Rounded.SkipNext, contentDescription = "Next Episode", tint = Color.White, modifier = Modifier.size(34.dp))
-                                }
-                            }
-                        }
-
-                        // BOTTOM SEEKBAR & PRO ACTION BAR
-                        Column(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp)
-                        ) {
-                            val displayPos = if (isScrubbing) scrubPreviewMs else currentPositionMs
-                            val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
-
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = formatTime(displayPos),
-                                    color = Color.White,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Slider(
-                                    value = displayPos.toFloat().coerceIn(0f, sliderMax),
-                                    onValueChange = { valFloat ->
-                                        isScrubbing = true
-                                        scrubPreviewMs = valFloat.toLong()
-                                    },
-                                    onValueChangeFinished = {
-                                        exoPlayer.seekTo(scrubPreviewMs)
-                                        currentPositionMs = scrubPreviewMs
-                                        isScrubbing = false
-                                    },
-                                    valueRange = 0f..sliderMax,
-                                    colors = SliderDefaults.colors(
-                                        thumbColor = CineColors.CrimsonPrimary,
-                                        activeTrackColor = CineColors.CrimsonPrimary,
-                                        inactiveTrackColor = Color.White.copy(alpha = 0.3f)
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .padding(horizontal = 10.dp)
-                                )
-                                Text(
-                                    text = formatTime(durationMs),
-                                    color = CineColors.TextSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.Speed,
-                                    label = "${playbackSpeed}x",
-                                    onClick = { showSpeedDialog = true }
-                                )
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.HighQuality,
-                                    label = "Quality",
-                                    onClick = { showQualityDialog = true }
-                                )
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.Audiotrack,
-                                    label = "Audio",
-                                    onClick = { showAudioDialog = true }
-                                )
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.ClosedCaption,
-                                    label = "Subtitles",
-                                    onClick = { showSubtitleDialog = true }
-                                )
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.AspectRatio,
-                                    label = resizeModes[resizeModeIndex].second,
-                                    onClick = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size }
-                                )
-                                PlayerActionPill(
-                                    icon = Icons.Rounded.ScreenRotation,
-                                    label = "Rotate",
-                                    onClick = onToggleOrientation
-                                )
-                            }
-                        }
-                    }
+                    val episodeTag = if (payload.season != null && payload.episode != null)
+                        "Season ${payload.season}, episode ${payload.episode}" else null
+                    PlayerControls(
+                        title = payload.detail.name,
+                        subtitle = listOfNotNull(
+                            episodeTag,
+                            payload.episodeTitle?.takeIf { it.isNotBlank() },
+                            currentStream?.let { "${it.providerName} ${it.normalizedQuality}" }
+                        ).joinToString(", "),
+                        isPlaying = isPlaying,
+                        showSpinner = isBuffering,
+                        positionMs = if (isScrubbing) scrubPreviewMs else currentPositionMs,
+                        durationMs = durationMs,
+                        bufferedMs = bufferedPositionMs,
+                        seekSeconds = settings.seekIntervalSeconds,
+                        speedLabel = "${playbackSpeed}x",
+                        resizeLabel = resizeModes[resizeModeIndex].second,
+                        hasPrevious = prevEpisode != null,
+                        hasNext = findNextEpisode() != null,
+                        canPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O,
+                        onClose = onClose,
+                        onPlayPause = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                        onSeekBy = seekBy,
+                        onScrub = { isScrubbing = true; scrubPreviewMs = it },
+                        onScrubEnd = {
+                            exoPlayer.seekTo(scrubPreviewMs)
+                            currentPositionMs = scrubPreviewMs
+                            isScrubbing = false
+                        },
+                        onPrevious = { prevEpisode?.let { playPreviousEpisode(it) } },
+                        onNext = ::playNextEpisode,
+                        onSpeed = { showSpeedDialog = true },
+                        onQuality = { showQualityDialog = true },
+                        onAudio = { showAudioDialog = true },
+                        onSubtitles = { showSubtitleDialog = true },
+                        onResize = { resizeModeIndex = (resizeModeIndex + 1) % resizeModes.size },
+                        onRotate = onToggleOrientation,
+                        onSources = { showSourceDialog = true },
+                        onLock = { isLocked = true },
+                        onPip = onEnterPip
+                    )
                 }
             }
         }
@@ -1075,7 +881,7 @@ private fun PlayerScreen(
                             }
                             Button(
                                 onClick = ::playNextEpisode,
-                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.CrimsonPrimary)
+                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
                             ) {
                                 Text("Play Now")
                             }
@@ -1095,7 +901,7 @@ private fun PlayerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    CircularProgressIndicator(color = CineColors.CrimsonPrimary, modifier = Modifier.size(22.dp))
+                    CircularProgressIndicator(color = CineColors.Accent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(12.dp))
                     Text("Finding streams for next episode...", color = Color.White, fontSize = 14.sp)
                 }
@@ -1128,14 +934,14 @@ private fun PlayerScreen(
                                 onClick = {
                                     currentStreamIndex += 1
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.CrimsonPrimary)
+                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
                             ) {
                                 Text("Try Next Stream")
                             }
                         } else {
                             Button(
                                 onClick = { currentStream?.let { loadStreamIntoPlayer(it, currentPositionMs) } },
-                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.CrimsonPrimary)
+                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
                             ) {
                                 Text("Retry")
                             }
@@ -1148,7 +954,7 @@ private fun PlayerScreen(
 
     // DIALOGS
     if (showSpeedDialog) {
-        AlertDialog(
+        PlayerPanel(
             onDismissRequest = { showSpeedDialog = false },
             containerColor = CineColors.SurfaceDark,
             title = { Text("Playback Speed", color = Color.White) },
@@ -1168,7 +974,7 @@ private fun PlayerScreen(
                         ) {
                             Text("${spd}x", color = Color.White, fontSize = 15.sp)
                             if (playbackSpeed == spd) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.CrimsonPrimary)
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
                             }
                         }
                     }
@@ -1181,7 +987,7 @@ private fun PlayerScreen(
     }
 
     if (showSourceDialog) {
-        AlertDialog(
+        PlayerPanel(
             onDismissRequest = { showSourceDialog = false },
             containerColor = CineColors.SurfaceDark,
             title = { Text("Switch Stream Source", color = Color.White) },
@@ -1211,7 +1017,7 @@ private fun PlayerScreen(
                                 )
                             }
                             if (idx == currentStreamIndex) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.CrimsonPrimary)
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
                             }
                         }
                     }
@@ -1300,25 +1106,6 @@ private fun PlayerScreen(
 }
 
 @Composable
-private fun PlayerActionPill(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-    ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(20.dp))
-        Spacer(Modifier.height(2.dp))
-        Text(label, color = CineColors.TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
 private fun TrackSelectionDialog(
     title: String,
     includeOffOrAutoLabel: String?,
@@ -1328,7 +1115,7 @@ private fun TrackSelectionDialog(
     onSelectTrack: (TrackOption) -> Unit,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    PlayerPanel(
         onDismissRequest = onDismiss,
         containerColor = CineColors.SurfaceDark,
         title = { Text(title, color = Color.White) },
@@ -1348,7 +1135,7 @@ private fun TrackSelectionDialog(
                             ) {
                                 Text(includeOffOrAutoLabel, color = Color.White, fontSize = 14.sp)
                                 if (isOffOrAutoSelected) {
-                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.CrimsonPrimary)
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
                                 }
                             }
                         }
@@ -1363,7 +1150,7 @@ private fun TrackSelectionDialog(
                         ) {
                             Text(opt.label, color = Color.White, fontSize = 14.sp, modifier = Modifier.weight(1f))
                             if (opt.selected && !isOffOrAutoSelected) {
-                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.CrimsonPrimary)
+                                Icon(Icons.Rounded.Check, contentDescription = null, tint = CineColors.Accent)
                             }
                         }
                     }

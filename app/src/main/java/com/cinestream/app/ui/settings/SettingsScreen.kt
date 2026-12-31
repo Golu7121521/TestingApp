@@ -1,5 +1,10 @@
 package com.cinestream.app.ui.settings
 
+import androidx.compose.material.icons.rounded.ArrowBackIosNew
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Storage
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -92,8 +97,11 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
         }
     }
 
+    var page by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(0) }
+    androidx.activity.compose.BackHandler(page != 0) { page = 0 }
+    val pages = listOf("Settings", "Sources", "Catalogs", "Playback", "Storage and about")
+
     Scaffold(
-        containerColor = CineColors.ObsidianBg,
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         LazyColumn(
@@ -102,33 +110,41 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                 .statusBarsPadding()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                Column {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.headlineMedium,
-                        color = CineColors.TextPrimary
-                    )
-                    Text(
-                        text = "Manage addons, streaming plugins, and video player controls",
-                        color = CineColors.TextSecondary,
-                        fontSize = 13.sp
-                    )
-                    if (state.isBusy) {
-                        Spacer(Modifier.height(10.dp))
-                        LinearProgressIndicator(
-                            color = CineColors.CrimsonPrimary,
-                            trackColor = CineColors.SurfaceHighlight,
-                            modifier = Modifier.fillMaxWidth()
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (page != 0) {
+                        IconButton(onClick = { page = 0 }) {
+                            Icon(androidx.compose.material.icons.Icons.Rounded.ArrowBackIosNew, contentDescription = "Back")
+                        }
+                    }
+                    Text(pages[page], fontSize = if (page == 0) 30.sp else 22.sp, fontWeight = FontWeight.Black, color = CineColors.TextPrimary)
+                }
+                if (state.isBusy) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+
+            if (page == 0) {
+                items(4) { i ->
+                    val icon = listOf(Icons.Rounded.Extension, Icons.Rounded.MovieFilter, Icons.Rounded.PlayCircle, Icons.Rounded.Storage)[i]
+                    val hint = listOf("Streaming plugins and providers", "Posters and movie information", "Quality, audio, seek and screen", "Cache, history and version")[i]
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                            .background(CineColors.SurfaceDark).clickable { page = i + 1 }.padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(icon, contentDescription = null, tint = CineColors.Accent)
+                        Column(modifier = Modifier.weight(1f).padding(horizontal = 16.dp)) {
+                            Text(pages[i + 1], color = CineColors.TextPrimary, fontWeight = FontWeight.Bold)
+                            Text(hint, color = CineColors.TextSecondary, fontSize = 12.sp)
+                        }
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = CineColors.TextMuted)
                     }
                 }
             }
 
             // 1. STREAMING PROVIDER ADDONS / PLUGINS
-            item {
+            if (page == 1) item {
                 SettingsSectionCard(
                     title = "Streaming Plugins & Providers",
                     subtitle = "Add manifest.json or JS provider URLs for video streaming",
@@ -143,7 +159,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                             }
                             Button(
                                 onClick = { showAddProviderDialog = true },
-                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.CrimsonPrimary),
+                                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 shape = RoundedCornerShape(10.dp)
                             ) {
@@ -175,7 +191,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                 Icon(
                                     Icons.Rounded.Extension,
                                     contentDescription = null,
-                                    tint = CineColors.CrimsonPrimary,
+                                    tint = CineColors.Accent,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Spacer(Modifier.width(10.dp))
@@ -208,7 +224,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                 Switch(
                                     checked = manifest.enabled,
                                     onCheckedChange = { viewModel.toggleManifestEnabled(manifest.manifestUrl, it) },
-                                    colors = SwitchDefaults.colors(checkedTrackColor = CineColors.CrimsonPrimary)
+                                    colors = SwitchDefaults.colors(checkedTrackColor = CineColors.Accent)
                                 )
                                 IconButton(onClick = {
                                     expandedManifestUrl = if (isExpanded) null else manifest.manifestUrl
@@ -311,7 +327,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             }
 
             // 2. CATALOG ADDONS (OFFICIAL CINEMETA + CUSTOM STREMIO ADDONS)
-            item {
+            if (page == 2) item {
                 SettingsSectionCard(
                     title = "Catalog Addons",
                     subtitle = "Provides movie & series posters, metadata, and episodes",
@@ -393,7 +409,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             }
 
             // 3. VIDEO PLAYER & PLAYBACK PREFERENCES
-            item {
+            if (page == 3) item {
                 SettingsSectionCard(
                     title = "Playback & Video Player",
                     subtitle = "Customize default stream selection and gesture behavior"
@@ -441,7 +457,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
                                 onClick = { viewModel.setSeekInterval(sec) },
                                 label = { Text("${sec}s") },
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = CineColors.CrimsonPrimary,
+                                    selectedContainerColor = CineColors.Accent,
                                     selectedLabelColor = Color.White,
                                     containerColor = CineColors.SurfaceElevated,
                                     labelColor = CineColors.TextSecondary
@@ -477,7 +493,7 @@ fun SettingsScreen(viewModel: SettingsViewModel) {
             }
 
             // 4. STORAGE & ABOUT
-            item {
+            if (page == 4) item {
                 SettingsSectionCard(
                     title = "Storage & App Info",
                     subtitle = "Cache management and build details"
@@ -664,7 +680,7 @@ private fun SettingsSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedTrackColor = CineColors.CrimsonPrimary)
+            colors = SwitchDefaults.colors(checkedTrackColor = CineColors.Accent)
         )
     }
 }
@@ -699,7 +715,7 @@ private fun AddUrlDialog(
             Button(
                 onClick = { onConfirm(input) },
                 enabled = input.trim().isNotBlank(),
-                colors = ButtonDefaults.buttonColors(containerColor = CineColors.CrimsonPrimary)
+                colors = ButtonDefaults.buttonColors(containerColor = CineColors.Accent)
             ) {
                 Text("Install")
             }
@@ -738,7 +754,7 @@ private fun <T> SingleChoiceDialog(
                         RadioButton(
                             selected = value == selected,
                             onClick = { onSelect(value) },
-                            colors = RadioButtonDefaults.colors(selectedColor = CineColors.CrimsonPrimary)
+                            colors = RadioButtonDefaults.colors(selectedColor = CineColors.Accent)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(label, color = CineColors.TextPrimary, fontSize = 14.sp)

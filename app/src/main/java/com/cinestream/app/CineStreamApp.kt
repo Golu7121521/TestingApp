@@ -80,6 +80,7 @@ class CineStreamApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.cinestream.app.data.download.Downloads.init(this)
         container = AppContainer(this)
         container.bootstrapDefaults()
     }
