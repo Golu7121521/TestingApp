@@ -14,7 +14,7 @@ import com.cinestream.app.model.StreamQuality
 import com.cinestream.app.model.StreamSearchState
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channel.Channel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow

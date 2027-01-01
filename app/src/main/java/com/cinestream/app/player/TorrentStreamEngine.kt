@@ -13,6 +13,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.libtorrent4j.Priority
 import org.libtorrent4j.SessionManager
+import org.libtorrent4j.TorrentFlags
 import org.libtorrent4j.TorrentHandle
 import org.libtorrent4j.TorrentInfo
 import java.io.File
@@ -83,7 +84,7 @@ class TorrentStreamEngine(context: Context) {
                 val priorities = Array(numFiles) { idx ->
                     if (idx == targetIndex) Priority.TOP_PRIORITY else Priority.IGNORE
                 }
-                sm.download(torrentInfo, saveDir, null, priorities, null)
+                sm.download(torrentInfo, saveDir, null, priorities, null, TorrentFlags.SEQUENTIAL_DOWNLOAD)
 
                 var handle: TorrentHandle? = null
                 repeat(40) {

@@ -9,6 +9,7 @@ import com.cinestream.app.model.ProviderManifestConfig
 import com.cinestream.app.model.ResolvedStream
 import com.cinestream.app.model.SubtitleTrack
 import com.dokar.quickjs.QuickJs
+import com.dokar.quickjs.binding.function
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
