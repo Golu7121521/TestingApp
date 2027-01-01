@@ -1,10 +1,7 @@
-name: Build & Release CineStream (ARM64)
+name: Build & Release CineStream Flutter (ARM64)
 
 on:
   push:
-    branches:
-      - main
-      - master
   workflow_dispatch:
 
 permissions:
@@ -23,29 +20,35 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
         with:
-          gradle-version: "8.11.1"
+          channel: stable
+          cache: true
 
-      - name: Ensure Gradle wrapper is ready and executable
+      - name: Install Dart dependencies
+        run: flutter pub get
+
+      - name: Analyze & Run Unit Tests
         run: |
-          if [ ! -f gradle/wrapper/gradle-wrapper.jar ]; then
-            gradle wrapper --gradle-version 8.11.1 --distribution-type bin
-          fi
-          chmod +x ./gradlew
+          flutter analyze
+          flutter test
 
-      - name: Run release unit tests
-        run: ./gradlew testReleaseUnitTest --no-daemon
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x android/gradlew
 
-      - name: Assemble release APK (ARM64-v8a)
-        run: ./gradlew assembleRelease --no-daemon
-
-      - name: Verify ARM64-only native libraries and stage APK
+      - name: Build Signed ARM64-v8a Release APK
         run: |
-          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          flutter build apk --release \
+            --target-platform android-arm64 \
+            --build-number="${GITHUB_RUN_NUMBER:-1}" \
+            --build-name="1.0.${GITHUB_RUN_NUMBER:-0}"
+
+      - name: Verify ARM64-Only Native Libraries & Stage APK
+        run: |
+          APK_PATH="build/app/outputs/flutter-apk/app-release.apk"
           if [ ! -f "$APK_PATH" ]; then
-            echo "Release APK not found at $APK_PATH"
+            echo "ERROR: Release APK not found at $APK_PATH"
             exit 1
           fi
           echo "Inspecting native libraries inside $APK_PATH..."
@@ -53,18 +56,22 @@ jobs:
             echo "ERROR: Non-ARM64 native libraries detected in release APK!"
             exit 1
           fi
-          echo "Verified: 0 armeabi-v7a, x86, or x86_64 .so libraries found."
-          STAGED_APK="CineStream-v1.0.${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
+          echo "Verified: Only arm64-v8a native libraries included."
+          STAGED_APK="CineStream-Flutter-v1.0.${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
           cp "$APK_PATH" "$STAGED_APK"
           ls -lh "$STAGED_APK"
 
-      - name: Publish GitHub Release directly (Zero Artifacts)
+      - name: Publish APK Directly to GitHub Releases (Zero Actions Artifacts)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="cinestream-v1.0.${GITHUB_RUN_NUMBER}"
-          APK_NAME="CineStream-v1.0.${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
-          gh release create "$TAG" "$APK_NAME" \
-            --title "CineStream v1.0.${GITHUB_RUN_NUMBER} (ARM64)" \
-            --notes "Automated ARM64-v8a release build of CineStream from commit \`${GITHUB_SHA}\`." \
-            --latest
+          APK_NAME="CineStream-Flutter-v1.0.${GITHUB_RUN_NUMBER}-arm64-v8a.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_NAME" --clobber
+          else
+            gh release create "$TAG" "$APK_NAME" \
+              --title "CineStream Flutter v1.0.${GITHUB_RUN_NUMBER} (ARM64)" \
+              --notes "Automated ARM64-v8a release APK built from commit \`${GITHUB_SHA}\`." \
+              --latest
+          fi
