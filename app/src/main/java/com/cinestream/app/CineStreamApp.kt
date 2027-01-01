@@ -1,87 +1,71 @@
 package com.cinestream.app
 
 import android.app.Application
-import com.cinestream.app.data.local.AppStorage
-import com.cinestream.app.data.model.DefaultAddons
-import com.cinestream.app.data.network.PluginRepository
-import com.cinestream.app.data.network.StremioCatalogClient
-import com.cinestream.app.data.runtime.QuickJsPluginRuntime
-import com.cinestream.app.data.runtime.StreamManager
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import coil3.request.crossfade
+import com.cinestream.app.data.download.DownloadVaultManager
+import com.cinestream.app.data.download.MediaDownloadService
+import com.cinestream.app.data.network.HttpClientProvider
+import com.cinestream.app.data.plugin.QuickJsPluginRuntime
+import com.cinestream.app.data.repository.CineStreamRepository
+import com.cinestream.app.data.storage.AppStorage
+import com.cinestream.app.data.stream.StreamManager
 
-class AppContainer(application: Application) {
-    val storage = AppStorage(application)
-    val catalogClient = StremioCatalogClient()
-    val pluginRepository = PluginRepository(application.filesDir)
+class CineStreamApp : Application(), SingletonImageLoader.Factory {
 
-    private val cryptoJsCached: String by lazy {
-        runCatching {
-            application.assets.open("crypto-js.min.js").bufferedReader().use { it.readText() }
-        }.getOrDefault("")
-    }
-
-    val pluginRuntime = QuickJsPluginRuntime(
-        cryptoJsProvider = { cryptoJsCached }
-    )
-
-    val streamManager = StreamManager(
-        pluginRepository = pluginRepository,
-        catalogClient = catalogClient,
-        runtime = pluginRuntime
-    )
-
-    private val initScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-    fun bootstrapDefaults() {
-        initScope.launch {
-            // Sync Nuvio Catalog Addon metadata in background if needed
-            val currentCatalogs = storage.catalogAddons.value
-            val nuvioCatalog = currentCatalogs.firstOrNull {
-                it.manifestUrl == DefaultAddons.OFFICIAL_CATALOG_MANIFEST
-            }
-            if (nuvioCatalog != null && nuvioCatalog.catalogs.size <= 8) {
-                runCatching {
-                    val refreshed = catalogClient.fetchAddonManifest(
-                        DefaultAddons.OFFICIAL_CATALOG_MANIFEST,
-                        isOfficialDefault = true
-                    ).copy(enabled = nuvioCatalog.enabled)
-                    storage.updateCatalogAddons { list ->
-                        list.map { if (it.manifestUrl == refreshed.manifestUrl) refreshed else it }
-                    }
-                }
-            }
-
-            // Sync official Community-Providers manifest if scrapers haven't been hydrated yet
-            val currentManifests = storage.providerManifests.value
-            val officialProviders = currentManifests.firstOrNull {
-                it.manifestUrl == DefaultAddons.OFFICIAL_PROVIDERS_MANIFEST
-            }
-            if (officialProviders != null && officialProviders.scrapers.isEmpty()) {
-                runCatching {
-                    val synced = pluginRepository.fetchProviderManifest(
-                        DefaultAddons.OFFICIAL_PROVIDERS_MANIFEST,
-                        isDefault = true
-                    ).copy(enabled = officialProviders.enabled)
-                    storage.updateProviderManifests { list ->
-                        list.map { if (it.manifestUrl == synced.manifestUrl) synced else it }
-                    }
-                }
-            }
-        }
-    }
-}
-
-class CineStreamApp : Application() {
-    lateinit var container: AppContainer
+    lateinit var appStorage: AppStorage
+        private set
+    lateinit var pluginRuntime: QuickJsPluginRuntime
+        private set
+    lateinit var streamManager: StreamManager
+        private set
+    lateinit var downloadVaultManager: DownloadVaultManager
+        private set
+    lateinit var repository: CineStreamRepository
         private set
 
     override fun onCreate() {
         super.onCreate()
-        com.cinestream.app.data.download.Downloads.init(this)
-        container = AppContainer(this)
-        container.bootstrapDefaults()
+        createDownloadNotificationChannel()
+
+        appStorage = AppStorage(this)
+        pluginRuntime = QuickJsPluginRuntime(this)
+        streamManager = StreamManager(pluginRuntime)
+        downloadVaultManager = DownloadVaultManager(this, appStorage)
+        repository = CineStreamRepository(
+            storage = appStorage,
+            pluginRuntime = pluginRuntime,
+            streamManager = streamManager,
+            downloadVault = downloadVaultManager
+        )
+    }
+
+    override fun newImageLoader(context: PlatformContext): ImageLoader {
+        return ImageLoader.Builder(context)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { HttpClientProvider.okHttpClient }))
+            }
+            .crossfade(true)
+            .build()
+    }
+
+    private fun createDownloadNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                MediaDownloadService.CHANNEL_ID,
+                getString(R.string.download_channel_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.download_channel_desc)
+            }
+            val nm = getSystemService(NotificationManager::class.java)
+            nm?.createNotificationChannel(channel)
+        }
     }
 }

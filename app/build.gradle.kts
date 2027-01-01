@@ -5,12 +5,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-    }
-}
-
 android {
     namespace = "com.cinestream.app"
     compileSdk = 36
@@ -20,12 +14,9 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0}"
+        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
 
         ndk {
             abiFilters += listOf("arm64-v8a")
@@ -34,13 +25,10 @@ android {
 
     signingConfigs {
         create("release") {
-            val keystoreFile = file("keystore/release.jks")
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = "cinestream_ci_store"
-                keyAlias = "cinestream"
-                keyPassword = "cinestream_ci_store"
-            }
+            storeFile = file("keystore/release.jks")
+            storePassword = System.getenv("KEYSTORE_PASSWORD") ?: "cinestream123"
+            keyAlias = System.getenv("KEY_ALIAS") ?: "cinestream"
+            keyPassword = System.getenv("KEY_PASSWORD") ?: "cinestream123"
         }
     }
 
@@ -55,14 +43,17 @@ android {
             )
         }
         debug {
-            applicationIdSuffix = ".debug"
-            isDebuggable = true
+            isMinifyEnabled = false
         }
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
     }
 
     buildFeatures {
@@ -72,49 +63,44 @@ android {
 
     packaging {
         resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "META-INF/INDEX.LIST"
-            excludes += "META-INF/*.kotlin_module"
+            excludes += setOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "META-INF/DEPENDENCIES",
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*"
+            )
         }
-    }
-
-    testOptions {
-        unitTests.isReturnDefaultValues = true
-        unitTests.all {
-            it.systemProperty("runLivePluginTest", System.getProperty("runLivePluginTest") ?: "")
+        jniLibs {
+            useLegacyPackaging = false
+            excludes += setOf(
+                "lib/armeabi-v7a/**",
+                "lib/x86/**",
+                "lib/x86_64/**"
+            )
         }
-    }
-}
-
-configurations.matching { it.name.endsWith("UnitTestRuntimeClasspath") }.configureEach {
-    resolutionStrategy.dependencySubstitution {
-        substitute(module("io.github.dokar3:quickjs-kt-android"))
-            .using(module("io.github.dokar3:quickjs-kt-jvm:${libs.versions.quickjsKt.get()}"))
     }
 }
 
 dependencies {
     implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.runtime.compose)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
+    implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
-    implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.material.icons.extended)
-    implementation(libs.androidx.navigation.compose)
-    implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidx.ui)
+    implementation(libs.androidx.ui.graphics)
+    implementation(libs.androidx.ui.tooling.preview)
+    implementation(libs.androidx.material3)
+    implementation(libs.androidx.material.icons.extended)
 
-    implementation(libs.androidx.media3.exoplayer)
-    implementation(libs.androidx.media3.exoplayer.hls)
-    implementation(libs.androidx.media3.exoplayer.dash)
-    implementation(libs.androidx.media3.datasource.okhttp)
-    implementation(libs.androidx.media3.ui)
-    implementation(libs.androidx.media3.session)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.exoplayer.hls)
+    implementation(libs.media3.exoplayer.dash)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.database)
+    implementation(libs.media3.common)
 
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
@@ -124,11 +110,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.quickjs.kt)
     implementation(libs.libtorrent4j)
-    implementation(libs.libtorrent4j.arm64)
-
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    implementation(libs.libtorrent4j.android.arm64)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.quickjs.kt.jvm)
 }

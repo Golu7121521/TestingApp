@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">CineStream</string>
-    <string name="download_channel">Downloads</string>
+    <string name="download_channel_name">CineStream Downloads</string>
+    <string name="download_channel_desc">Offline video download progress and completion notifications</string>
 </resources>
